@@ -4,7 +4,7 @@ export const IOS_PROJECT_FILES: IOSProjectFile[] = [
   {
     path: '.github/workflows/build-ipa.yml',
     language: 'yaml',
-    description: 'Resmi Ubuntu sunucusundan (cdimage.ubuntu.com) tam Ubuntu 24.04 LTS Server ARM64 ISO dosyasını SHA256 doğrulamasıyla indirir, uygulamaya gömer ve .ipa üretir.',
+    description: 'UTM iOS ARM64 QEMU frameworklerini otomatik indirir/derler, resmi Ubuntu 24.04 ARM64 ISO dosyasını SHA256 doğrulamasıyla gömer ve .ipa üretir.',
     content: `name: Build QemuPocket iOS IPA
 
 on:
@@ -14,7 +14,7 @@ on:
 
 jobs:
   build-ipa:
-    name: Build Unsigned IPA (Official Ubuntu 24.04 ARM64 ISO + JIT)
+    name: Build Unsigned IPA (QEMU Frameworks + Official Ubuntu 24.04 ARM64 ISO + JIT)
     runs-on: macos-15
 
     steps:
@@ -27,19 +27,30 @@ jobs:
       - name: Select latest Xcode
         run: sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer || true
 
-      - name: Install build tools (xcodegen, cdrtools, qemu)
+      - name: Install build tools (xcodegen, cdrtools, qemu, bison, glib, meson, nasm)
         run: |
-          brew install xcodegen cdrtools qemu || true
+          brew install xcodegen cdrtools qemu bison pkg-config gettext glib libgpg-error nasm meson jq || true
+          pip3 install --break-system-packages six pyparsing || true
+
+      - name: Cache UTM QEMU iOS ARM64 Frameworks
+        id: cache-qemu
+        uses: actions/cache@v4
+        with:
+          path: Frameworks
+          key: utm-sysroot-ios-arm64-v1
+
+      - name: Fetch or build UTM QEMU iOS ARM64 Frameworks into Frameworks/
+        env:
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export PATH="/opt/homebrew/opt/bison/bin:/usr/local/opt/bison/bin:$PATH"
+          chmod +x scripts/build-qemu-ios.sh
+          ./scripts/build-qemu-ios.sh
 
       - name: Download official Ubuntu 24.04 LTS Server ARM64 ISO (SHA256 verified) & prepare disk/UEFI
         run: |
           chmod +x scripts/bootstrap-ubuntu.sh
           ./scripts/bootstrap-ubuntu.sh
-
-      - name: Prepare QEMU XCFramework check
-        run: |
-          chmod +x scripts/build-qemu-ios.sh
-          ./scripts/build-qemu-ios.sh --ci-check
 
       - name: Generate Xcode project via XcodeGen
         run: xcodegen generate --spec project.yml
@@ -57,21 +68,39 @@ jobs:
             CODE_SIGN_IDENTITY="" \\
             AD_HOC_CODE_SIGNING_ALLOWED=YES
 
-      - name: Verify official Ubuntu ISO & seed.iso are inside .app bundle
+      - name: Embed QEMU Frameworks & verify official Ubuntu ISO inside .app bundle
         run: |
           APP_PATH="build/Build/Products/Release-iphoneos/QemuPocket.app"
+          mkdir -p "$APP_PATH/Frameworks"
+          if compgen -G "Frameworks/*.framework" > /dev/null; then
+            cp -R Frameworks/*.framework "$APP_PATH/Frameworks/"
+          fi
+          if compgen -G "Frameworks/*.xcframework" > /dev/null; then
+            for xcf in Frameworks/*.xcframework; do
+              FW_SRC="$(find "$xcf" -path "*ios-arm64/*.framework" -maxdepth 3 | head -n1)"
+              if [[ -n "$FW_SRC" ]]; then
+                cp -R "$FW_SRC" "$APP_PATH/Frameworks/"
+              fi
+            done
+          fi
+          ls -lh "$APP_PATH/Frameworks" || true
           find "$APP_PATH" -maxdepth 4 \\( -name "*.iso" -o -name "*.qcow2" -o -name "*.fd" \\) -exec ls -lh {} +
           if ! find "$APP_PATH" -name "ubuntu-24.04-live-server-arm64.iso" -size +1000M | grep -q .; then
             echo "HATA: Resmi Ubuntu 24.04 ARM64 ISO uygulama paketine gömülemedi!"
             exit 1
           fi
 
-      - name: Sign ad-hoc with JIT entitlements for TrollStore / SideStore
+      - name: Sign ad-hoc (Frameworks + App) with JIT entitlements for TrollStore / SideStore
         run: |
           APP_PATH="build/Build/Products/Release-iphoneos/QemuPocket.app"
+          for fw in "$APP_PATH/Frameworks/"*.framework; do
+            if [[ -e "$fw" ]]; then
+              ldid -S "$fw" || codesign --force --sign - "$fw" || true
+            fi
+          done
           ldid -SResources/Entitlements.plist "$APP_PATH" || codesign --force --sign - --entitlements Resources/Entitlements.plist "$APP_PATH"
 
-      - name: Package .ipa (includes official Ubuntu 24.04 LTS Server ARM64 ISO)
+      - name: Package .ipa (QEMU + Official Ubuntu 24.04 LTS Server ARM64 ISO)
         run: |
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/QemuPocket.app Payload/
@@ -90,7 +119,7 @@ jobs:
   {
     path: 'project.yml',
     language: 'yaml',
-    description: 'XcodeGen proje tanımı — Preinstalled/Ubuntu klasörünü (resmi tam Ubuntu ISO, seed.iso, qcow2, QEMU_EFI.fd) uygulama paketine kopyalar.',
+    description: 'XcodeGen proje tanımı — Preinstalled/Ubuntu, Firmware ve QEMU Frameworks klasörünü uygulama paketine ekler.',
     content: `name: QemuPocket
 options:
   bundleIdPrefix: com.qemupocket
@@ -105,6 +134,9 @@ settings:
     ENABLE_BITCODE: "NO"
     CLANG_ENABLE_MODULES: "YES"
     OTHER_LDFLAGS: "-ObjC -lc++"
+    LD_RUNPATH_SEARCH_PATHS:
+      - "$(inherited)"
+      - "@executable_path/Frameworks"
 
 targets:
   QemuPocket:
@@ -256,12 +288,13 @@ targets:
   {
     path: 'Sources/App/QemuPocketApp.swift',
     language: 'swift',
-    description: 'Uygulama giriş noktası: gömülü Ubuntu 24.04.2 LTS Server ARM64 ISO dosyasını otomatik hazırlar.',
+    description: 'Uygulama giriş noktası: VMStore, QEMURunner, JITManager ve BackgroundKeepAlive başlatır.',
     content: `import SwiftUI
 
 @main
 struct QemuPocketApp: App {
     @StateObject private var store = VMStore()
+    @StateObject private var runner = QEMURunner()
     @StateObject private var jitManager = JITManager()
     @StateObject private var keepAlive = BackgroundKeepAlive()
 
@@ -269,6 +302,7 @@ struct QemuPocketApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
+                .environmentObject(runner)
                 .environmentObject(jitManager)
                 .environmentObject(keepAlive)
                 .preferredColorScheme(.dark)
@@ -289,7 +323,7 @@ struct QemuPocketApp: App {
   {
     path: 'Sources/Models/VirtualMachine.swift',
     language: 'swift',
-    description: 'Yalnızca ön yüklü "Ubuntu" (Ubuntu 24.04.2 LTS Server ARM64 tam ISO) profili ile sanal makine modeli.',
+    description: 'Yalnızca ön yüklü "Ubuntu" (Ubuntu 24.04 LTS Server ARM64 tam ISO) profili ile sanal makine modeli.',
     content: `import Foundation
 
 enum VMArchitecture: String, Codable, CaseIterable, Identifiable {
@@ -297,6 +331,14 @@ enum VMArchitecture: String, Codable, CaseIterable, Identifiable {
     case x86_64
     case riscv64
     var id: String { rawValue }
+
+    var frameworkName: String {
+        switch self {
+        case .aarch64: return "qemu-aarch64-softmmu"
+        case .x86_64: return "qemu-x86_64-softmmu"
+        case .riscv64: return "qemu-riscv64-softmmu"
+        }
+    }
 }
 
 enum VMDisplayMode: String, Codable {
@@ -351,6 +393,101 @@ struct VirtualMachine: Identifiable, Codable, Equatable {
         displayMode: .graphical,
         isPreinstalled: true
     )
+}
+`,
+  },
+  {
+    path: 'Sources/Bridge/QEMUEngineBridge.swift',
+    language: 'swift',
+    description: 'QemuPocket.app/Frameworks/ altındaki qemu-*-softmmu.framework ikililerini dlopen/dlsym ile yükleyip QEMU main döngüsünü çalıştırır.',
+    content: `import Foundation
+import Darwin
+
+final class QEMUEngineBridge {
+    static let shared = QEMUEngineBridge()
+
+    private typealias QemuInitFn = @convention(c) (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Void
+    private typealias QemuMainLoopFn = @convention(c) () -> Int32
+    private typealias QemuCleanupFn = @convention(c) () -> Void
+
+    private var loadedHandles: [String: UnsafeMutableRawPointer] = [:]
+
+    func frameworkAvailable(for arch: VMArchitecture) -> Bool {
+        resolveFrameworkBinaryURL(for: arch) != nil
+    }
+
+    private func resolveFrameworkBinaryURL(for arch: VMArchitecture) -> URL? {
+        guard let frameworksDir = Bundle.main.privateFrameworksURL else { return nil }
+        let name = arch.frameworkName
+        let candidate = frameworksDir
+            .appendingPathComponent("\\(name).framework")
+            .appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: candidate.path) {
+            return candidate
+        }
+        return nil
+    }
+
+    func startQEMU(arch: VMArchitecture, arguments: [String], onLog: @escaping (String) -> Void, onExit: @escaping (Int32) -> Void) {
+        guard let binaryURL = resolveFrameworkBinaryURL(for: arch) else {
+            onLog("HATA: \\(arch.frameworkName).framework paket içinde bulunamadı.")
+            onExit(-1)
+            return
+        }
+
+        let thread = Thread {
+            guard let handle = self.loadedHandles[arch.frameworkName] ?? dlopen(binaryURL.path, RTLD_NOW | RTLD_LOCAL) else {
+                let err = String(cString: dlerror())
+                DispatchQueue.main.async {
+                    onLog("dlopen hatası: \\(err)")
+                    onExit(-2)
+                }
+                return
+            }
+            self.loadedHandles[arch.frameworkName] = handle
+
+            guard let initSym = dlsym(handle, "qemu_init"),
+                  let loopSym = dlsym(handle, "qemu_main_loop"),
+                  let cleanupSym = dlsym(handle, "qemu_cleanup") else {
+                DispatchQueue.main.async {
+                    onLog("HATA: qemu_init / qemu_main_loop sembolleri bulunamadı.")
+                    onExit(-3)
+                }
+                return
+            }
+
+            let qemuInit = unsafeBitCast(initSym, to: QemuInitFn.self)
+            let qemuMainLoop = unsafeBitCast(loopSym, to: QemuMainLoopFn.self)
+            let qemuCleanup = unsafeBitCast(cleanupSym, to: QemuCleanupFn.self)
+
+            let fullArgs = ["qemu-system-\\(arch.rawValue)"] + arguments
+            var cArgs: [UnsafeMutablePointer<CChar>?] = fullArgs.map { strdup($0) }
+            cArgs.append(nil)
+
+            DispatchQueue.main.async {
+                onLog("QEMU \\(arch.rawValue) motoru başlatılıyor (\\(fullArgs.count - 1) argüman)...")
+            }
+
+            cArgs.withUnsafeMutableBufferPointer { buffer in
+                qemuInit(Int32(fullArgs.count), buffer.baseAddress, nil)
+            }
+
+            let exitCode = qemuMainLoop()
+            qemuCleanup()
+
+            for ptr in cArgs where ptr != nil {
+                free(ptr)
+            }
+
+            DispatchQueue.main.async {
+                onLog("QEMU sonlandı (kod: \\(exitCode)).")
+                onExit(exitCode)
+            }
+        }
+        thread.name = "QemuPocket.\\(arch.rawValue)"
+        thread.stackSize = 8 * 1024 * 1024
+        thread.start()
+    }
 }
 `,
   },
@@ -441,12 +578,32 @@ final class BackgroundKeepAlive: ObservableObject {
   {
     path: 'Sources/Services/QEMURunner.swift',
     language: 'swift',
-    description: 'Gömülü tam Ubuntu 24.04 ARM64 ISO veya herhangi bir harici ISO/disk kalıbı ile qemu-system başlatır.',
+    description: 'QEMU argümanlarını hazırlar ve QEMUEngineBridge üzerinden gerçek QEMU motorunu başlatır.',
     content: `import Foundation
 
 final class QEMURunner: ObservableObject {
     @Published var isRunning = false
     @Published var consoleLog: String = ""
+
+    func launch(vm: VirtualMachine, jitAvailable: Bool) {
+        guard !isRunning else { return }
+        guard let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+
+        let args = buildArguments(for: vm, jitAvailable: jitAvailable, docsURL: docsURL)
+        isRunning = true
+        consoleLog += "Başlatılıyor: \\(vm.name)\\n"
+
+        QEMUEngineBridge.shared.startQEMU(
+            arch: vm.arch,
+            arguments: args,
+            onLog: { [weak self] line in
+                self?.consoleLog += line + "\\n"
+            },
+            onExit: { [weak self] _ in
+                self?.isRunning = false
+            }
+        )
+    }
 
     func buildArguments(for vm: VirtualMachine, jitAvailable: Bool, docsURL: URL) -> [String] {
         var args: [String] = []
@@ -511,7 +668,7 @@ final class QEMURunner: ObservableObject {
   {
     path: 'Sources/Services/ISOStore.swift',
     language: 'swift',
-    description: 'IPA içindeki resmi Ubuntu 24.04 ARM64 ISO, 32 GB QCOW2 diski ve seed.iso dosyalarını hazırlar; gerekirse resmi cdimage.ubuntu.com üzerinden doğrular.',
+    description: 'IPA içindeki resmi Ubuntu 24.04 ARM64 ISO, 32 GB QCOW2 diski ve seed.iso dosyalarını hazırlar.',
     content: `import Foundation
 import SwiftUI
 
@@ -529,7 +686,6 @@ final class VMStore: ObservableObject {
         let vmDir = docs.appendingPathComponent("Ubuntu")
         try? FileManager.default.createDirectory(at: vmDir, withIntermediateDirectories: true)
 
-        // 1. IPA paketine gömülü resmi Ubuntu 24.04 LTS Server ARM64 ISO'yu bağla
         if let bundledISO = Bundle.main.url(
             forResource: "ubuntu-24.04-live-server-arm64",
             withExtension: "iso",
@@ -544,10 +700,9 @@ final class VMStore: ObservableObject {
             let gb = Double(sizeBytes) / 1_073_741_824.0
             ubuntuISOStatus = String(format: "Resmi Ubuntu 24.04 ARM64 ISO hazır (%.2f GB · IPA içinde)", gb)
         } else {
-            ubuntuISOStatus = "Dahili ISO bulunamadı (Resmi Ubuntu sunucusundan indirilebilir)"
+            ubuntuISOStatus = "Dahili ISO bulunamadı"
         }
 
-        // 2. Kurulum hedefi 32 GB boş QCOW2 sanal diski Documents/Ubuntu/ içine kopyala
         let destDisk = vmDir.appendingPathComponent(ubuntu.diskFileName)
         if !FileManager.default.fileExists(atPath: destDisk.path),
            let bundledDisk = Bundle.main.url(
@@ -558,7 +713,6 @@ final class VMStore: ObservableObject {
             try? FileManager.default.copyItem(at: bundledDisk, to: destDisk)
         }
 
-        // 3. Otomatik cloud-init seed.iso kopyala
         let destSeed = vmDir.appendingPathComponent("ubuntu-24.04-seed.iso")
         if !FileManager.default.fileExists(atPath: destSeed.path),
            let bundledSeed = Bundle.main.url(
@@ -574,7 +728,6 @@ final class VMStore: ObservableObject {
         }
     }
 
-    /// Tüm ISO ve disk imajı türlerini (.iso, .img, .dmg, .qcow2, .vdi, .vmdk, .vhd, .vhdx, .raw, .bin, .cue, .nrg, .mdf) kabul eder.
     func importAnyImage(from securityScopedURL: URL, to vmID: UUID) throws {
         guard securityScopedURL.startAccessingSecurityScopedResource() else { return }
         defer { securityScopedURL.stopAccessingSecurityScopedResource() }
@@ -600,12 +753,13 @@ final class VMStore: ObservableObject {
   {
     path: 'Sources/Views/ContentView.swift',
     language: 'swift',
-    description: 'Yalnızca Ubuntu ön yüklü UTM tarzı arayüz; gömülü resmi ISO durumunu gösterir ve tüm ISO/disk kalıbı türlerini kabul eder.',
+    description: 'UTM tarzı arayüz: QEMU framework durumunu gösterir, Başlat ile gerçek QEMU döngüsünü ve arka plan sesini çalıştırır.',
     content: `import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var store: VMStore
+    @EnvironmentObject private var runner: QEMURunner
     @EnvironmentObject private var jitManager: JITManager
     @EnvironmentObject private var keepAlive: BackgroundKeepAlive
     @State private var selectedVM: VirtualMachine?
@@ -638,24 +792,47 @@ struct ContentView: View {
                         .font(.largeTitle.bold())
                     Text(vm.osLabel)
                         .foregroundStyle(.secondary)
+
                     if vm.isPreinstalled {
                         Text(store.ubuntuISOStatus)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
 
+                    Text(
+                        QEMUEngineBridge.shared.frameworkAvailable(for: vm.arch)
+                            ? "QEMU Motoru: \\(vm.arch.frameworkName).framework hazır"
+                            : "QEMU Motoru: Framework eksik"
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(QEMUEngineBridge.shared.frameworkAvailable(for: vm.arch) ? .green : .orange)
+
                     HStack(spacing: 12) {
-                        Button("Başlat") {
+                        Button(runner.isRunning ? "Çalışıyor" : "Başlat") {
                             if vm.enableBackgroundAudio {
                                 keepAlive.start()
                             }
+                            runner.launch(vm: vm, jitAvailable: jitManager.isJITEnabled)
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(runner.isRunning)
 
                         Button("ISO / Kalıp Seç") {
                             showImagePicker = true
                         }
                         .buttonStyle(.bordered)
+                    }
+
+                    if !runner.consoleLog.isEmpty {
+                        ScrollView {
+                            Text(runner.consoleLog)
+                                .font(.system(.caption, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 220)
+                        .padding(10)
+                        .background(Color.black.opacity(0.45))
+                        .cornerRadius(8)
                     }
                 }
                 .padding()
@@ -781,38 +958,85 @@ echo "Resmi Ubuntu 24.04 LTS Server ARM64 ISO uygulamaya gömülmeye hazır."
   {
     path: 'scripts/build-qemu-ios.sh',
     language: 'bash',
-    description: 'UTM/QEMU iOS arm64 static XCFramework bağımlılıklarını bağlamak için hazırlık betiği.',
+    description: 'UTMapp/UTM Actions üzerinden Sysroot-ios-arm64 indirir; bulunamazsa UTM build_dependencies.sh ile QEMU iOS ARM64 frameworklerini otomatik derler.',
     content: `#!/usr/bin/env bash
 set -euo pipefail
 
-FRAMEWORKS_DIR="Frameworks"
+FRAMEWORKS_DIR="$(pwd)/Frameworks"
 mkdir -p "$FRAMEWORKS_DIR"
 
-if [[ "\${1:-}" == "--ci-check" ]]; then
-  if [[ ! -d "$FRAMEWORKS_DIR/qemu-system-aarch64.xcframework" ]]; then
-    echo "Bilgi: Gerçek QEMU ikililerini eklemek için UTMapp/UTM sysroot build'ini Frameworks/ altına kopyalayın."
-  fi
+# Zaten cached veya hazır framework varsa tekrar indirme/derleme yapma
+if find "$FRAMEWORKS_DIR" -maxdepth 2 -name "qemu-aarch64-softmmu.framework" | grep -q .; then
+  echo "Hazır QEMU iOS ARM64 frameworkleri bulundu: $FRAMEWORKS_DIR"
+  ls -lh "$FRAMEWORKS_DIR"
   exit 0
 fi
 
-echo "QEMU iOS arm64 cross-compile için UTM sysroot/patches kullanılabilir."
-echo "Hedef: qemu-system-aarch64, qemu-system-x86_64, SPICE, GLib, Pixman, ANGLE Metal."
+TMP_WORK="$(mktemp -d)"
+trap 'rm -rf "$TMP_WORK"' EXIT
+
+copy_frameworks_from_sysroot() {
+  local root="$1"
+  echo "Sysroot içinden .framework / .xcframework kopyalanıyor: $root"
+  find "$root" -maxdepth 4 -type d \\( -name "*.framework" -o -name "*.xcframework" \\) -print0 | while IFS= read -r -d '' fw; do
+    cp -R "$fw" "$FRAMEWORKS_DIR/"
+  done
+}
+
+# 1. Öncelik: GitHub Actions API ile utmapp/UTM'in son başarılı Sysroot-ios-arm64 çıktısını çek
+if command -v gh >/dev/null 2>&1 && [[ -n "\${GH_TOKEN:-}" ]]; then
+  echo "utmapp/UTM üzerinden Sysroot-ios-arm64 artifact aranıyor..."
+  ARTIFACT_URL="$(
+    gh api "repos/utmapp/UTM/actions/artifacts?name=Sysroot-ios-arm64&per_page=10" \
+      --jq '.artifacts[] | select(.expired == false) | .archive_download_url' 2>/dev/null | head -n1 || true
+  )"
+  if [[ -n "$ARTIFACT_URL" ]]; then
+    echo "Sysroot-ios-arm64 indiriliyor..."
+    if curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -L "$ARTIFACT_URL" -o "$TMP_WORK/sysroot.zip"; then
+      unzip -q "$TMP_WORK/sysroot.zip" -d "$TMP_WORK/sysroot"
+      # İç içe tar.gz veya tar.xz varsa aç
+      find "$TMP_WORK/sysroot" -type f \\( -name "*.tar.gz" -o -name "*.tar.xz" -o -name "*.tgz" \\) -exec tar -xf {} -C "$TMP_WORK/sysroot" \\;
+      copy_frameworks_from_sysroot "$TMP_WORK/sysroot"
+    fi
+  fi
+fi
+
+# 2. Yedek: Artifact çekilemezse utmapp/UTM kaynak kodundan iOS ARM64 QEMU sysroot'u doğrudan derle
+if ! find "$FRAMEWORKS_DIR" -maxdepth 2 -name "qemu-aarch64-softmmu.framework" | grep -q .; then
+  echo "Sysroot artifact indirilemedi; utmapp/UTM build_dependencies.sh ile iOS ARM64 QEMU derleniyor..."
+  git clone --depth 1 https://github.com/utmapp/UTM.git "$TMP_WORK/UTM"
+  pushd "$TMP_WORK/UTM" >/dev/null
+  chmod +x scripts/build_dependencies.sh
+  ./scripts/build_dependencies.sh -p ios -a arm64
+  copy_frameworks_from_sysroot "$TMP_WORK/UTM/sysroot-ios-arm64"
+  popd >/dev/null
+fi
+
+if ! find "$FRAMEWORKS_DIR" -maxdepth 2 -name "qemu-aarch64-softmmu.framework" | grep -q .; then
+  echo "HATA: qemu-aarch64-softmmu.framework üretilemedi!"
+  exit 1
+fi
+
+echo "QEMU iOS ARM64 frameworkleri hazır:"
+ls -lh "$FRAMEWORKS_DIR"
 `,
   },
   {
     path: 'README.md',
     language: 'markdown',
-    description: 'Türkçe GitHub Actions IPA derleme, resmi Ubuntu 24.04 ARM64 ISO SHA256 doğrulama ve paketleme rehberi.',
+    description: 'Türkçe otomatik GitHub Actions IPA derleme, QEMU iOS framework entegrasyonu ve resmi Ubuntu 24.04 ARM64 ISO rehberi.',
     content: `# QemuPocket (iOS QEMU + JIT + Resmi Tam Ubuntu 24.04 LTS Server ARM64 ISO)
 
 UTM mimarisinden esinlenilmiş, iOS 16+ cihazlarda QEMU çalıştıran, JIT destekli, arka planda ses/PiP ile çalışabilen ve **resmi Ubuntu sunucusundan (\`cdimage.ubuntu.com\`) alınan tam sürüm Ubuntu 24.04 LTS Server ARM64 ISO** dosyasını \`.ipa\` paketinin içinde taşıyan SwiftUI projesi.
 
-## 1. GitHub Actions ile .ipa Derleme
-1. Bu klasörü yeni bir GitHub deposuna \`push\` edin.
-2. **Önemli (Gerçek QEMU Motoru):** SwiftUI arayüzünün gerçek ARM64/x86_64 ISO çalıştırabilmesi için [UTMapp/UTM](https://github.com/utmapp/UTM) sysroot derlemesinden çıkan \`qemu-system-aarch64.xcframework\` (ve bağımlılıklarını) \`Frameworks/\` klasörüne ekleyin.
-3. GitHub > **Actions** sekmesine girin.
-4. **Build QemuPocket iOS IPA** iş akışı \`scripts/bootstrap-ubuntu.sh\` betiğiyle resmi **\`https://cdimage.ubuntu.com/releases/noble/release/SHA256SUMS\`** üzerinden güncel **Ubuntu 24.04 LTS Server ARM64 ISO** dosyasını indirir, SHA256 doğrulamasını yapar, 32 GB QCOW2 hedef diski ve \`QEMU_EFI.fd\` ile birlikte \`QemuPocket-Ubuntu2404-ARM64-unsigned.ipa\` içine gömer.
-5. İşlem bittiğinde **Artifacts** bölümünden \`QemuPocket-iOS-IPA-Ubuntu2404-Full\` arşivini indirin.
+## 1. GitHub Actions ile Tek Tıkla .ipa Derleme
+1. Bu klasörü yeni bir GitHub deposuna \`push\` edin (ek dosya kopyalamanız gerekmez).
+2. GitHub > **Actions** sekmesine girin.
+3. **Build QemuPocket iOS IPA** iş akışı:
+   - \`scripts/build-qemu-ios.sh\` ile \`utmapp/UTM\`'in \`Sysroot-ios-arm64\` QEMU frameworklerini (\`qemu-aarch64-softmmu.framework\` ve bağımlılıkları) indirir veya kaynak koddan derler ve \`actions/cache\` ile önbelleğe alır.
+   - \`scripts/bootstrap-ubuntu.sh\` ile resmi **\`https://cdimage.ubuntu.com/releases/noble/release/SHA256SUMS\`** üzerinden güncel **Ubuntu 24.04 LTS Server ARM64 ISO** dosyasını indirir, SHA256 doğrulamasını yapar, 32 GB QCOW2 diski ve \`QEMU_EFI.fd\` ile birlikte uygulamaya gömer.
+   - \`QemuPocket-Ubuntu2404-ARM64-unsigned.ipa\` dosyasını üretir.
+4. İşlem bittiğinde **Artifacts** bölümünden \`QemuPocket-iOS-IPA-Ubuntu2404-Full\` arşivini indirin.
 
 ## 2. Desteklenen Tüm ISO ve Disk Kalıpları
 - ISO-9660, UDF (Windows/Linux DVD), Hybrid Bootable GPT/MBR ISO

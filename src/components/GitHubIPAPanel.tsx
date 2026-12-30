@@ -48,7 +48,7 @@ export function GitHubIPAPanel() {
         <div>
           <h2 className="text-sm font-semibold text-[#F1F4F9]">GitHub Actions iOS IPA Projesi</h2>
           <p className="mt-0.5 text-xs text-[#8C95A6]">
-            Resmi <span className="font-mono text-[#C8D0DD]">cdimage.ubuntu.com</span> üzerinden SHA256 doğrulamalı Ubuntu 24.04 ARM64 ISO indirme, 32 GB QCOW2 disk, UEFI firmware ve JIT servisi dahil ({IOS_PROJECT_FILES.length} dosya).
+            Otomatik UTM QEMU iOS ARM64 framework kurulumu, <span className="font-mono text-[#C8D0DD]">dlopen</span> motor köprüsü, SHA256 doğrulamalı Ubuntu 24.04 ARM64 ISO, 32 GB QCOW2 disk ve JIT servisi dahil ({IOS_PROJECT_FILES.length} dosya).
           </p>
         </div>
 
@@ -68,13 +68,13 @@ export function GitHubIPAPanel() {
         <div className="px-5 py-3">
           <div className="font-semibold text-[#F1F4F9]">1. GitHub&apos;a Yükle</div>
           <p className="mt-0.5 text-[#8C95A6]">
-            İndirdiğiniz arşivi açıp yeni bir GitHub deposuna <span className="font-mono text-[#C8D0DD]">push</span> edin.
+            İndirdiğiniz arşivi açıp yeni bir GitHub deposuna <span className="font-mono text-[#C8D0DD]">push</span> edin; elle framework eklemeniz gerekmez.
           </p>
         </div>
         <div className="px-5 py-3">
-          <div className="font-semibold text-[#F1F4F9]">2. Resmi Ubuntu ISO + .IPA Üret</div>
+          <div className="font-semibold text-[#F1F4F9]">2. QEMU + Ubuntu ISO + .IPA Üret</div>
           <p className="mt-0.5 text-[#8C95A6]">
-            <span className="font-mono text-[#C8D0DD]">macos-15</span> koşucusu resmi <span className="font-mono text-[#C8D0DD]">SHA256SUMS</span> ile güncel <span className="font-mono text-[#C8D0DD]">ubuntu-24.04-live-server-arm64.iso</span> dosyasını indirip doğrular ve <span className="font-mono text-[#C8D0DD]">.ipa</span> içine gömer.
+            <span className="font-mono text-[#C8D0DD]">macos-15</span> koşucusu QEMU frameworklerini ve resmi <span className="font-mono text-[#C8D0DD]">ubuntu-24.04-live-server-arm64.iso</span> dosyasını indirip <span className="font-mono text-[#C8D0DD]">.ipa</span> içine gömer.
           </p>
         </div>
         <div className="px-5 py-3">
