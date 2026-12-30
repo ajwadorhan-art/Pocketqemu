@@ -11,21 +11,45 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS çalıştırıcı (varsayılan: müsait en güncel macOS 15+)"
+        required: false
+        default: "macos-latest"
+        type: choice
+        options:
+          - macos-latest
+          - macos-15
+          - macos-15-large
 
 jobs:
   build-ipa:
     name: Build Unsigned IPA (QEMU Frameworks + Official Ubuntu 24.04 ARM64 ISO + JIT)
-    runs-on: macos-15
+    runs-on: \${{ inputs.runner || 'macos-latest' }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check available disk space
-        run: df -h
+      - name: Verify macOS 15+ & check available disk space
+        run: |
+          MACOS_VER="\$(sw_vers -productVersion)"
+          echo "Aktif macOS sürümü: \$MACOS_VER"
+          MAJOR_VER="\${MACOS_VER%%.*}"
+          if [[ "\$MAJOR_VER" -lt 15 ]]; then
+            echo "HATA: En az macOS 15 gereklidir (bulunan: \$MACOS_VER)."
+            exit 1
+          fi
+          df -h
 
-      - name: Select latest Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer || true
+      - name: Select newest available Xcode
+        run: |
+          LATEST_XCODE="\$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n1 || true)"
+          if [[ -n "\$LATEST_XCODE" ]]; then
+            echo "Seçilen Xcode: \$LATEST_XCODE"
+            sudo xcode-select -s "\$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
 
       - name: Install build tools (xcodegen, cdrtools, qemu, bison, glib, meson, nasm)
         run: |

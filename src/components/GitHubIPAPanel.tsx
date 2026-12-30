@@ -74,7 +74,7 @@ export function GitHubIPAPanel() {
         <div className="px-5 py-3">
           <div className="font-semibold text-[#F1F4F9]">2. QEMU + Ubuntu ISO + .IPA Üret</div>
           <p className="mt-0.5 text-[#8C95A6]">
-            <span className="font-mono text-[#C8D0DD]">macos-15</span> koşucusu QEMU frameworklerini ve resmi <span className="font-mono text-[#C8D0DD]">ubuntu-24.04-live-server-arm64.iso</span> dosyasını indirip <span className="font-mono text-[#C8D0DD]">.ipa</span> içine gömer.
+            <span className="font-mono text-[#C8D0DD]">macos-latest</span> (macOS 15+) koşucusu QEMU frameworklerini ve resmi <span className="font-mono text-[#C8D0DD]">ubuntu-24.04-live-server-arm64.iso</span> dosyasını indirip <span className="font-mono text-[#C8D0DD]">.ipa</span> içine gömer.
           </p>
         </div>
         <div className="px-5 py-3">
