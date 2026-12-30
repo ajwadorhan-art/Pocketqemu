@@ -1,0 +1,109 @@
+name: Build QemuPocket iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    name: Build Unsigned IPA (QEMU Frameworks + Official Ubuntu 24.04 ARM64 ISO + JIT)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check available disk space
+        run: df -h
+
+      - name: Select latest Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer || true
+
+      - name: Install build tools (xcodegen, cdrtools, qemu, bison, glib, meson, nasm)
+        run: |
+          brew install xcodegen cdrtools qemu bison pkg-config gettext glib libgpg-error nasm meson jq || true
+          pip3 install --break-system-packages six pyparsing || true
+
+      - name: Cache UTM QEMU iOS ARM64 Frameworks
+        id: cache-qemu
+        uses: actions/cache@v4
+        with:
+          path: Frameworks
+          key: utm-sysroot-ios-arm64-v1
+
+      - name: Fetch or build UTM QEMU iOS ARM64 Frameworks into Frameworks/
+        env:
+          GH_TOKEN: ${{ secrets.UTM_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          export PATH="/opt/homebrew/opt/bison/bin:/usr/local/opt/bison/bin:$PATH"
+          chmod +x scripts/build-qemu-ios.sh
+          ./scripts/build-qemu-ios.sh
+
+      - name: Download official Ubuntu 24.04 LTS Server ARM64 ISO (SHA256 verified) & prepare disk/UEFI
+        run: |
+          chmod +x scripts/bootstrap-ubuntu.sh
+          ./scripts/bootstrap-ubuntu.sh
+
+      - name: Generate Xcode project via XcodeGen
+        run: xcodegen generate --spec project.yml
+
+      - name: Build unsigned iOS Release archive
+        run: |
+          xcodebuild clean build \
+            -project QemuPocket.xcodeproj \
+            -scheme QemuPocket \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+      - name: Embed QEMU Frameworks & verify official Ubuntu ISO inside .app bundle
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/QemuPocket.app"
+          mkdir -p "$APP_PATH/Frameworks"
+          if compgen -G "Frameworks/*.framework" > /dev/null; then
+            cp -R Frameworks/*.framework "$APP_PATH/Frameworks/"
+          fi
+          if compgen -G "Frameworks/*.xcframework" > /dev/null; then
+            for xcf in Frameworks/*.xcframework; do
+              FW_SRC="$(find "$xcf" -path "*ios-arm64/*.framework" -maxdepth 3 | head -n1)"
+              if [[ -n "$FW_SRC" ]]; then
+                cp -R "$FW_SRC" "$APP_PATH/Frameworks/"
+              fi
+            done
+          fi
+          ls -lh "$APP_PATH/Frameworks" || true
+          find "$APP_PATH" -maxdepth 4 \( -name "*.iso" -o -name "*.qcow2" -o -name "*.fd" \) -exec ls -lh {} +
+          if ! find "$APP_PATH" -name "ubuntu-24.04-live-server-arm64.iso" -size +1000M | grep -q .; then
+            echo "HATA: Resmi Ubuntu 24.04 ARM64 ISO uygulama paketine gömülemedi!"
+            exit 1
+          fi
+
+      - name: Sign ad-hoc (Frameworks + App) with JIT entitlements for TrollStore / SideStore
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/QemuPocket.app"
+          for fw in "$APP_PATH/Frameworks/"*.framework; do
+            if [[ -e "$fw" ]]; then
+              ldid -S "$fw" || codesign --force --sign - "$fw" || true
+            fi
+          done
+          ldid -SResources/Entitlements.plist "$APP_PATH" || codesign --force --sign - --entitlements Resources/Entitlements.plist "$APP_PATH"
+
+      - name: Package .ipa (QEMU + Official Ubuntu 24.04 LTS Server ARM64 ISO)
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/QemuPocket.app Payload/
+          zip -r0 QemuPocket-Ubuntu2404-ARM64-unsigned.ipa Payload
+          ls -lh QemuPocket-Ubuntu2404-ARM64-unsigned.ipa
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QemuPocket-iOS-IPA-Ubuntu2404-Full
+          path: QemuPocket-Ubuntu2404-ARM64-unsigned.ipa
+          retention-days: 30
+          compression-level: 0

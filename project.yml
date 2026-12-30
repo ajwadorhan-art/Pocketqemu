@@ -1,0 +1,44 @@
+name: QemuPocket
+options:
+  bundleIdPrefix: com.qemupocket
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_BITCODE: "NO"
+    CLANG_ENABLE_MODULES: "YES"
+    OTHER_LDFLAGS: "-ObjC -lc++"
+    LD_RUNPATH_SEARCH_PATHS:
+      - "$(inherited)"
+      - "@executable_path/Frameworks"
+
+targets:
+  QemuPocket:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources/Preinstalled
+        type: folder
+        buildPhase: resources
+      - path: Resources/Firmware
+        type: folder
+        optional: true
+        buildPhase: resources
+    info:
+      path: Resources/Info.plist
+    entitlements:
+      path: Resources/Entitlements.plist
+      properties:
+        get-task-allow: true
+        com.apple.developer.kernel.extended-virtual-addressing: true
+        com.apple.developer.kernel.increased-memory-limit: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qemupocket.app
+        PRODUCT_NAME: QemuPocket
+        CODE_SIGN_STYLE: Manual

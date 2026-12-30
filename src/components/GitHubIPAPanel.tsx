@@ -66,9 +66,9 @@ export function GitHubIPAPanel() {
       {/* 3-Step Guide Strip */}
       <div className="grid grid-cols-1 divide-y divide-[#232833] border-b border-[#232833] bg-[#0F1218] text-xs md:grid-cols-3 md:divide-x md:divide-y-0">
         <div className="px-5 py-3">
-          <div className="font-semibold text-[#F1F4F9]">1. GitHub&apos;a Yükle</div>
+          <div className="font-semibold text-[#F1F4F9]">1. Depo Dosyaları Hazır</div>
           <p className="mt-0.5 text-[#8C95A6]">
-            İndirdiğiniz arşivi açıp yeni bir GitHub deposuna <span className="font-mono text-[#C8D0DD]">push</span> edin; elle framework eklemeniz gerekmez.
+            <span className="font-mono text-[#C8D0DD]">.github/workflows/build-ipa.yml</span>, <span className="font-mono text-[#C8D0DD]">Sources/</span> ve <span className="font-mono text-[#C8D0DD]">scripts/</span> doğrudan ana dizindedir (AI Studio GitHub Sync ile direkt eşitlenir).
           </p>
         </div>
         <div className="px-5 py-3">
