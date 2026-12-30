@@ -1,0 +1,6 @@
+{
+  "name": "QemuPocket",
+  "description": "iOS için QEMU tabanlı, JIT destekli, GitHub Actions ile IPA derlemeye hazır UTM tarzı sanal makine stüdyosu. Ubuntu 24.04 LTS Server kurulu gelir.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
