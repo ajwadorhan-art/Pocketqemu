@@ -40,6 +40,19 @@ function formatISODate(raw: string): string {
 
 function inferArch(fileName: string, volumeId: string, systemId: string): VMArchitecture | 'unknown' {
   const combined = `${fileName} ${volumeId} ${systemId}`.toLowerCase();
+  if (combined.includes('ppc64') || combined.includes('powerpc64')) return 'ppc64';
+  if (
+    combined.includes('ppc') ||
+    combined.includes('powerpc') ||
+    combined.includes('tiger') ||
+    combined.includes('leopard') ||
+    combined.includes('panther') ||
+    combined.includes('mac os 9') ||
+    combined.includes('os9') ||
+    combined.includes('g4')
+  ) {
+    return 'ppc';
+  }
   if (combined.includes('arm64') || combined.includes('aarch64') || combined.includes('arm')) return 'aarch64';
   if (combined.includes('riscv64') || combined.includes('riscv')) return 'riscv64';
   if (
@@ -47,7 +60,12 @@ function inferArch(fileName: string, volumeId: string, systemId: string): VMArch
     combined.includes('x86_64') ||
     combined.includes('x64') ||
     combined.includes('i386') ||
-    combined.includes('win')
+    combined.includes('win') ||
+    combined.includes('macos') ||
+    combined.includes('osx') ||
+    combined.includes('sonoma') ||
+    combined.includes('ventura') ||
+    combined.includes('catalina')
   ) {
     return 'x86_64';
   }

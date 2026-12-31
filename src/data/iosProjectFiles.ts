@@ -65,7 +65,7 @@ jobs:
 
       - name: Fetch or build UTM QEMU iOS ARM64 Frameworks into Frameworks/
         env:
-          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: \${{ secrets.UTM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           export PATH="/opt/homebrew/opt/bison/bin:/usr/local/opt/bison/bin:$PATH"
           chmod +x scripts/build-qemu-ios.sh
@@ -347,12 +347,14 @@ struct QemuPocketApp: App {
   {
     path: 'Sources/Models/VirtualMachine.swift',
     language: 'swift',
-    description: 'Yalnızca ön yüklü "Ubuntu" (Ubuntu 24.04 LTS Server ARM64 tam ISO) profili ile sanal makine modeli.',
+    description: 'Ubuntu ARM64 (ön yüklü), macOS PowerPC/x86_64 ve Windows x64/ARM64 ön ayarlarını içeren sanal makine modeli.',
     content: `import Foundation
 
-enum VMArchitecture: String, Codable, CaseIterable, Identifiable {
+enum VMArchitecture: String, Codable, CaseIterable, Identifiable, Hashable {
     case aarch64
     case x86_64
+    case ppc
+    case ppc64
     case riscv64
     var id: String { rawValue }
 
@@ -360,20 +362,29 @@ enum VMArchitecture: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .aarch64: return "qemu-aarch64-softmmu"
         case .x86_64: return "qemu-x86_64-softmmu"
+        case .ppc: return "qemu-ppc-softmmu"
+        case .ppc64: return "qemu-ppc64-softmmu"
         case .riscv64: return "qemu-riscv64-softmmu"
         }
     }
 }
 
-enum VMDisplayMode: String, Codable {
+enum VMOSFamily: String, Codable, Hashable {
+    case linux
+    case windows
+    case macos
+}
+
+enum VMDisplayMode: String, Codable, Hashable {
     case console
     case graphical
 }
 
-struct VirtualMachine: Identifiable, Codable, Equatable {
+struct VirtualMachine: Identifiable, Codable, Equatable, Hashable {
     var id: UUID = UUID()
     var name: String
     var osLabel: String
+    var osFamily: VMOSFamily = .linux
     var arch: VMArchitecture
     var machine: String
     var cpuModel: String
@@ -398,6 +409,7 @@ struct VirtualMachine: Identifiable, Codable, Equatable {
     static let preinstalledUbuntu = VirtualMachine(
         name: "Ubuntu",
         osLabel: "Ubuntu 24.04 LTS Server (ARM64 · Resmi Tam ISO)",
+        osFamily: .linux,
         arch: .aarch64,
         machine: "virt,highmem=on",
         cpuModel: "cortex-a72",
@@ -417,6 +429,110 @@ struct VirtualMachine: Identifiable, Codable, Equatable {
         displayMode: .graphical,
         isPreinstalled: true
     )
+
+    static func presetMacOSPPC(name: String = "macOS PowerPC") -> VirtualMachine {
+        VirtualMachine(
+            name: name,
+            osLabel: "Mac OS X Tiger/Leopard (PowerPC G4)",
+            osFamily: .macos,
+            arch: .ppc,
+            machine: "mac99,via=pmu",
+            cpuModel: "G4",
+            cpuCores: 1,
+            ramMB: 1024,
+            diskGB: 20,
+            diskFileName: "macos-ppc.qcow2",
+            gpuDevice: "std",
+            resolution: "1024x768",
+            jitCacheMB: 512,
+            enableJIT: true,
+            enableBackgroundAudio: true,
+            enablePiP: true,
+            sshPortForward: 2225,
+            attachedISOPath: nil,
+            bootFromISO: true,
+            displayMode: .graphical,
+            isPreinstalled: false
+        )
+    }
+
+    static func presetMacOSX64(name: String = "macOS x86_64") -> VirtualMachine {
+        VirtualMachine(
+            name: name,
+            osLabel: "macOS Intel (x86_64 · AppleSMC + OVMF)",
+            osFamily: .macos,
+            arch: .x86_64,
+            machine: "q35",
+            cpuModel: "Haswell-v4",
+            cpuCores: 4,
+            ramMB: 4096,
+            diskGB: 64,
+            diskFileName: "macos-x64.qcow2",
+            gpuDevice: "VGA",
+            resolution: "1280x800",
+            jitCacheMB: 512,
+            enableJIT: true,
+            enableBackgroundAudio: true,
+            enablePiP: true,
+            sshPortForward: 2226,
+            attachedISOPath: nil,
+            bootFromISO: true,
+            displayMode: .graphical,
+            isPreinstalled: false
+        )
+    }
+
+    static func presetWindowsX64(name: String = "Windows x64") -> VirtualMachine {
+        VirtualMachine(
+            name: name,
+            osLabel: "Windows 10 / 11 (x86_64 · Hyper-V TCG)",
+            osFamily: .windows,
+            arch: .x86_64,
+            machine: "q35,vmport=off",
+            cpuModel: "max",
+            cpuCores: 4,
+            ramMB: 4096,
+            diskGB: 64,
+            diskFileName: "windows-x64.qcow2",
+            gpuDevice: "VGA",
+            resolution: "1280x800",
+            jitCacheMB: 512,
+            enableJIT: true,
+            enableBackgroundAudio: true,
+            enablePiP: true,
+            sshPortForward: 2227,
+            attachedISOPath: nil,
+            bootFromISO: true,
+            displayMode: .graphical,
+            isPreinstalled: false
+        )
+    }
+
+    static func presetWindowsARM64(name: String = "Windows ARM64") -> VirtualMachine {
+        VirtualMachine(
+            name: name,
+            osLabel: "Windows 11 ARM64 (aarch64)",
+            osFamily: .windows,
+            arch: .aarch64,
+            machine: "virt,highmem=on",
+            cpuModel: "cortex-a72",
+            cpuCores: 4,
+            ramMB: 4096,
+            diskGB: 64,
+            diskFileName: "windows-arm64.qcow2",
+            gpuDevice: "ramfb",
+            resolution: "1280x800",
+            jitCacheMB: 512,
+            enableJIT: true,
+            enableBackgroundAudio: true,
+            enablePiP: true,
+            sshPortForward: 2228,
+            attachedISOPath: nil,
+            bootFromISO: true,
+            displayMode: .graphical,
+            isPreinstalled: false
+        )
+    }
 }
 `,
   },
@@ -452,16 +568,23 @@ final class QEMUEngineBridge {
         return nil
     }
 
-    func startQEMU(arch: VMArchitecture, arguments: [String], onLog: @escaping (String) -> Void, onExit: @escaping (Int32) -> Void) {
+    func startQEMU(
+        arch: VMArchitecture,
+        arguments: [String],
+        onLog: @escaping (String) -> Void,
+        onExit: @escaping (Int32) -> Void
+    ) {
         guard let binaryURL = resolveFrameworkBinaryURL(for: arch) else {
-            onLog("HATA: \\(arch.frameworkName).framework paket içinde bulunamadı.")
-            onExit(-1)
+            DispatchQueue.main.async {
+                onLog("HATA: \\(arch.frameworkName).framework paket içinde bulunamadı.")
+                onExit(-1)
+            }
             return
         }
 
         let thread = Thread {
             guard let handle = self.loadedHandles[arch.frameworkName] ?? dlopen(binaryURL.path, RTLD_NOW | RTLD_LOCAL) else {
-                let err = String(cString: dlerror())
+                let err = dlerror().map { String(cString: $0) } ?? "Bilinmeyen dlopen hatası"
                 DispatchQueue.main.async {
                     onLog("dlopen hatası: \\(err)")
                     onExit(-2)
@@ -602,7 +725,7 @@ final class BackgroundKeepAlive: ObservableObject {
   {
     path: 'Sources/Services/QEMURunner.swift',
     language: 'swift',
-    description: 'QEMU argümanlarını hazırlar ve QEMUEngineBridge üzerinden gerçek QEMU motorunu başlatır.',
+    description: 'Linux, macOS (PowerPC mac99 / Intel q35+AppleSMC) ve Windows (x64 Hyper-V TCG / ARM64) için QEMU argümanlarını hazırlar ve motoru başlatır.',
     content: `import Foundation
 
 final class QEMURunner: ObservableObject {
@@ -615,7 +738,7 @@ final class QEMURunner: ObservableObject {
 
         let args = buildArguments(for: vm, jitAvailable: jitAvailable, docsURL: docsURL)
         isRunning = true
-        consoleLog += "Başlatılıyor: \\(vm.name)\\n"
+        consoleLog += "Başlatılıyor: \\(vm.name) (\\(vm.arch.rawValue) · \\(vm.osFamily.rawValue))\\n"
 
         QEMUEngineBridge.shared.startQEMU(
             arch: vm.arch,
@@ -629,10 +752,58 @@ final class QEMURunner: ObservableObject {
         )
     }
 
+    private func resolveFirmware(named name: String, ext: String, docsURL: URL) -> String? {
+        if let bundled = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Firmware")?.path
+            ?? Bundle.main.url(forResource: name, withExtension: ext)?.path {
+            return bundled
+        }
+        let docsCandidate = docsURL.appendingPathComponent("Firmware/\\(name).\\(ext)").path
+        return FileManager.default.fileExists(atPath: docsCandidate) ? docsCandidate : nil
+    }
+
+    private func ensureQCOW2Disk(at url: URL, sizeGB: Int) {
+        guard !FileManager.default.fileExists(atPath: url.path) else { return }
+        let clusterSize = 65536
+        let totalSizeBytes = UInt64(max(1, sizeGB)) * 1024 * 1024 * 1024
+        let l1Size = UInt32(max(1, (totalSizeBytes + (1 << 29) - 1) >> 29))
+
+        var data = Data(count: clusterSize * 4)
+        func writeUInt32(_ value: UInt32, at offset: Int) {
+            var be = value.bigEndian
+            withUnsafeBytes(of: &be) { data.replaceSubrange(offset..<(offset + 4), with: $0) }
+        }
+        func writeUInt64(_ value: UInt64, at offset: Int) {
+            var be = value.bigEndian
+            withUnsafeBytes(of: &be) { data.replaceSubrange(offset..<(offset + 8), with: $0) }
+        }
+        func writeUInt16(_ value: UInt16, at offset: Int) {
+            var be = value.bigEndian
+            withUnsafeBytes(of: &be) { data.replaceSubrange(offset..<(offset + 2), with: $0) }
+        }
+
+        writeUInt32(0x514649fb, at: 0)
+        writeUInt32(2, at: 4)
+        writeUInt32(16, at: 20)
+        writeUInt64(totalSizeBytes, at: 24)
+        writeUInt32(l1Size, at: 36)
+        writeUInt64(UInt64(clusterSize), at: 40)
+        writeUInt64(UInt64(clusterSize * 2), at: 48)
+        writeUInt32(1, at: 56)
+
+        writeUInt64(UInt64(clusterSize * 3), at: clusterSize * 2)
+        for i in 0..<4 {
+            writeUInt16(1, at: (clusterSize * 3) + (i * 2))
+        }
+
+        try? data.write(to: url, options: .atomic)
+    }
+
     func buildArguments(for vm: VirtualMachine, jitAvailable: Bool, docsURL: URL) -> [String] {
         var args: [String] = []
         let vmDir = docsURL.appendingPathComponent(vm.name)
+        try? FileManager.default.createDirectory(at: vmDir, withIntermediateDirectories: true)
         let diskURL = vmDir.appendingPathComponent(vm.diskFileName)
+        ensureQCOW2Disk(at: diskURL, sizeGB: vm.diskGB)
 
         args += ["-name", vm.name]
         args += ["-machine", vm.machine]
@@ -643,21 +814,43 @@ final class QEMURunner: ObservableObject {
             args += ["-accel", "tcg,thread=single,tb-size=64"]
         }
 
-        args += ["-cpu", vm.cpuModel]
+        if vm.osFamily == .windows && vm.arch == .x86_64 {
+            args += ["-cpu", "\\(vm.cpuModel),hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time"]
+        } else {
+            args += ["-cpu", vm.cpuModel]
+        }
+
         args += ["-smp", "cpus=\\(vm.cpuCores),cores=\\(vm.cpuCores),threads=1"]
         args += ["-m", "\\(vm.ramMB)"]
 
         if vm.arch == .aarch64 {
-            let bundledEFI = Bundle.main.url(
-                forResource: "QEMU_EFI",
-                withExtension: "fd",
-                subdirectory: "Firmware"
-            )?.path ?? Bundle.main.url(forResource: "QEMU_EFI", withExtension: "fd")?.path
-            let docsEFI = docsURL.appendingPathComponent("Firmware/QEMU_EFI.fd").path
-            args += ["-bios", bundledEFI ?? docsEFI]
+            if let efi = resolveFirmware(named: "QEMU_EFI", ext: "fd", docsURL: docsURL) {
+                args += ["-bios", efi]
+            }
+        } else if vm.osFamily == .macos && vm.arch == .x86_64 {
+            if let ovmf = resolveFirmware(named: "OVMF_CODE", ext: "fd", docsURL: docsURL) {
+                args += ["-bios", ovmf]
+            }
+            args += ["-smbios", "type=2"]
+            args += ["-device", "isa-applesmc,osk=ourhardworkbythesewordsguardedpleasedontsteal(c)AppleComputerInc"]
+        } else if vm.osFamily == .macos && (vm.arch == .ppc || vm.arch == .ppc64) {
+            args += ["-prom-env", "auto-boot?=true"]
+            args += ["-prom-env", "boot-args=-v"]
+        } else if vm.osFamily == .windows && vm.arch == .x86_64 {
+            if let ovmf = resolveFirmware(named: "OVMF_CODE", ext: "fd", docsURL: docsURL) {
+                args += ["-bios", ovmf]
+            }
         }
 
-        args += ["-drive", "if=virtio,file=\\(diskURL.path),format=qcow2,cache=writeback"]
+        if vm.osFamily == .macos && vm.arch == .x86_64 {
+            args += ["-device", "ich9-ahci,id=sata"]
+            args += ["-drive", "id=MacHDD,if=none,file=\\(diskURL.path),format=qcow2,cache=writeback"]
+            args += ["-device", "ide-hd,bus=sata.0,drive=MacHDD"]
+        } else if vm.arch == .ppc || vm.arch == .ppc64 {
+            args += ["-drive", "if=ide,file=\\(diskURL.path),format=qcow2,cache=writeback"]
+        } else {
+            args += ["-drive", "if=virtio,file=\\(diskURL.path),format=qcow2,cache=writeback"]
+        }
 
         if vm.isPreinstalled {
             let seedURL = vmDir.appendingPathComponent("ubuntu-24.04-seed.iso")
@@ -668,16 +861,47 @@ final class QEMURunner: ObservableObject {
 
         if let isoPath = vm.attachedISOPath {
             args += ["-drive", "if=none,id=cdrom0,file=\\(isoPath),media=cdrom,readonly=on"]
-            args += ["-device", vm.arch == .x86_64 ? "ide-cd,drive=cdrom0" : "usb-storage,drive=cdrom0"]
+            if vm.arch == .ppc || vm.arch == .ppc64 {
+                args += ["-device", "ide-cd,drive=cdrom0"]
+            } else if vm.osFamily == .macos && vm.arch == .x86_64 {
+                args += ["-device", "ide-cd,bus=sata.1,drive=cdrom0"]
+            } else {
+                args += ["-device", vm.arch == .x86_64 ? "ide-cd,drive=cdrom0" : "usb-storage,drive=cdrom0"]
+            }
         }
 
         args += ["-boot", vm.bootFromISO ? "order=d,menu=on" : "order=c,menu=on"]
+
         let dims = vm.resolution.split(separator: "x")
-        if dims.count == 2 {
+        if vm.arch == .ppc || vm.arch == .ppc64 {
+            let w = dims.first.map(String.init) ?? "1024"
+            let h = dims.count > 1 ? String(dims[1]) : "768"
+            args += ["-g", "\\(w)x\\(h)x32"]
+            args += ["-vga", "std"]
+        } else if vm.gpuDevice == "VGA" || vm.gpuDevice == "std" {
+            args += ["-vga", vm.gpuDevice]
+        } else if dims.count == 2 {
             args += ["-device", "\\(vm.gpuDevice),xres=\\(dims[0]),yres=\\(dims[1])"]
         }
-        args += ["-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet"]
-        args += ["-device", "virtio-net-pci,netdev=net0"]
+
+        if vm.arch == .ppc || vm.arch == .ppc64 {
+            args += ["-device", "usb-kbd", "-device", "usb-mouse"]
+        } else {
+            args += ["-device", vm.arch == .x86_64 ? "usb-ehci,id=ehci" : "qemu-xhci"]
+            args += ["-device", "usb-kbd", "-device", "usb-tablet"]
+        }
+
+        let netDevice: String
+        if vm.arch == .ppc || vm.arch == .ppc64 {
+            netDevice = "sungem"
+        } else if vm.osFamily == .macos && vm.arch == .x86_64 {
+            netDevice = "e1000-82545em"
+        } else if vm.osFamily == .windows && vm.arch == .x86_64 {
+            netDevice = "e1000"
+        } else {
+            netDevice = "virtio-net-pci"
+        }
+        args += ["-device", "\\(netDevice),netdev=net0"]
         args += ["-netdev", "user,id=net0,hostfwd=tcp::\\(vm.sshPortForward)-:22"]
 
         let tmp = FileManager.default.temporaryDirectory
@@ -803,6 +1027,30 @@ struct ContentView: View {
             }
             .navigationTitle("QemuPocket")
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("Yeni VM") {
+                        Button("macOS PowerPC (G4)") {
+                            let vm = VirtualMachine.presetMacOSPPC()
+                            store.vms.append(vm)
+                            selectedVM = vm
+                        }
+                        Button("macOS Intel (x86_64)") {
+                            let vm = VirtualMachine.presetMacOSX64()
+                            store.vms.append(vm)
+                            selectedVM = vm
+                        }
+                        Button("Windows 10/11 (x86_64)") {
+                            let vm = VirtualMachine.presetWindowsX64()
+                            store.vms.append(vm)
+                            selectedVM = vm
+                        }
+                        Button("Windows 11 ARM64") {
+                            let vm = VirtualMachine.presetWindowsARM64()
+                            store.vms.append(vm)
+                            selectedVM = vm
+                        }
+                    }
+                }
                 ToolbarItem(placement: .bottomBar) {
                     Text(jitManager.statusDescription)
                         .font(.caption2)
@@ -826,7 +1074,7 @@ struct ContentView: View {
                     Text(
                         QEMUEngineBridge.shared.frameworkAvailable(for: vm.arch)
                             ? "QEMU Motoru: \\(vm.arch.frameworkName).framework hazır"
-                            : "QEMU Motoru: Framework eksik"
+                            : "QEMU Motoru: \\(vm.arch.frameworkName).framework eksik"
                     )
                     .font(.caption2)
                     .foregroundStyle(QEMUEngineBridge.shared.frameworkAvailable(for: vm.arch) ? .green : .orange)
@@ -862,7 +1110,7 @@ struct ContentView: View {
                 .padding()
                 .fileImporter(
                     isPresented: $showImagePicker,
-                    allowedContentTypes: [.item, .data, .diskImage]
+                    allowedContentTypes: [.item, .data]
                 ) { result in
                     if case .success(let url) = result {
                         try? store.importAnyImage(from: url, to: vm.id)
@@ -933,12 +1181,23 @@ if command -v qemu-img >/dev/null 2>&1 && [[ ! -f "$OUT_DIR/ubuntu-24.04-server-
   qemu-img create -f qcow2 "$OUT_DIR/ubuntu-24.04-server-arm64.qcow2" 32G
 fi
 
-# ARM64 UEFI firmware kopyala (Homebrew qemu paketinden)
+# ARM64 ve x86_64 UEFI firmware kopyala (Homebrew qemu paketinden)
+BREW_QEMU_PREFIX="$(brew --prefix qemu 2>/dev/null || true)"
 for candidate in \\
+  "\${BREW_QEMU_PREFIX}/share/qemu/edk2-aarch64-code.fd" \\
   "/opt/homebrew/share/qemu/edk2-aarch64-code.fd" \\
   "/usr/local/share/qemu/edk2-aarch64-code.fd"; do
-  if [[ -f "$candidate" && ! -f "$FW_DIR/QEMU_EFI.fd" ]]; then
+  if [[ -n "$candidate" && -f "$candidate" && ! -f "$FW_DIR/QEMU_EFI.fd" ]]; then
     cp "$candidate" "$FW_DIR/QEMU_EFI.fd"
+  fi
+done
+
+for candidate in \\
+  "\${BREW_QEMU_PREFIX}/share/qemu/edk2-x86_64-code.fd" \\
+  "/opt/homebrew/share/qemu/edk2-x86_64-code.fd" \\
+  "/usr/local/share/qemu/edk2-x86_64-code.fd"; do
+  if [[ -n "$candidate" && -f "$candidate" && ! -f "$FW_DIR/OVMF_CODE.fd" ]]; then
+    cp "$candidate" "$FW_DIR/OVMF_CODE.fd"
   fi
 done
 
@@ -982,16 +1241,18 @@ echo "Resmi Ubuntu 24.04 LTS Server ARM64 ISO uygulamaya gömülmeye hazır."
   {
     path: 'scripts/build-qemu-ios.sh',
     language: 'bash',
-    description: 'UTMapp/UTM Actions üzerinden Sysroot-ios-arm64 indirir; bulunamazsa UTM build_dependencies.sh ile QEMU iOS ARM64 frameworklerini otomatik derler.',
+    description: 'UTMapp/UTM Actions üzerinden Sysroot-ios-arm64 (aarch64, x86_64, ppc, ppc64, riscv64) indirir veya kaynak koddan derler.',
     content: `#!/usr/bin/env bash
 set -euo pipefail
 
 FRAMEWORKS_DIR="$(pwd)/Frameworks"
 mkdir -p "$FRAMEWORKS_DIR"
 
-# Zaten cached veya hazır framework varsa tekrar indirme/derleme yapma
-if find "$FRAMEWORKS_DIR" -maxdepth 2 -name "qemu-aarch64-softmmu.framework" | grep -q .; then
-  echo "Hazır QEMU iOS ARM64 frameworkleri bulundu: $FRAMEWORKS_DIR"
+# Zaten cached veya hazır frameworkler (aarch64 + x86_64 + ppc) varsa tekrar indirme/derleme yapma
+if find "$FRAMEWORKS_DIR" -maxdepth 2 -name "qemu-aarch64-softmmu.framework" | grep -q . \\
+   && find "$FRAMEWORKS_DIR" -maxdepth 2 -name "qemu-x86_64-softmmu.framework" | grep -q . \\
+   && find "$FRAMEWORKS_DIR" -maxdepth 2 -name "qemu-ppc-softmmu.framework" | grep -q .; then
+  echo "Hazır QEMU iOS ARM64 / x86_64 / PowerPC frameworkleri bulundu: $FRAMEWORKS_DIR"
   ls -lh "$FRAMEWORKS_DIR"
   exit 0
 fi
@@ -1001,7 +1262,7 @@ trap 'rm -rf "$TMP_WORK"' EXIT
 
 copy_frameworks_from_sysroot() {
   local root="$1"
-  echo "Sysroot içinden .framework / .xcframework kopyalanıyor: $root"
+  echo "Sysroot içinden .framework / .xcframework kopyalanıyor (aarch64, x86_64, ppc, ppc64, riscv64): $root"
   find "$root" -maxdepth 4 -type d \\( -name "*.framework" -o -name "*.xcframework" \\) -print0 | while IFS= read -r -d '' fw; do
     cp -R "$fw" "$FRAMEWORKS_DIR/"
   done
@@ -1011,23 +1272,22 @@ copy_frameworks_from_sysroot() {
 if command -v gh >/dev/null 2>&1 && [[ -n "\${GH_TOKEN:-}" ]]; then
   echo "utmapp/UTM üzerinden Sysroot-ios-arm64 artifact aranıyor..."
   ARTIFACT_URL="$(
-    gh api "repos/utmapp/UTM/actions/artifacts?name=Sysroot-ios-arm64&per_page=10" \
+    gh api "repos/utmapp/UTM/actions/artifacts?name=Sysroot-ios-arm64&per_page=10" \\
       --jq '.artifacts[] | select(.expired == false) | .archive_download_url' 2>/dev/null | head -n1 || true
   )"
   if [[ -n "$ARTIFACT_URL" ]]; then
     echo "Sysroot-ios-arm64 indiriliyor..."
     if curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -L "$ARTIFACT_URL" -o "$TMP_WORK/sysroot.zip"; then
       unzip -q "$TMP_WORK/sysroot.zip" -d "$TMP_WORK/sysroot"
-      # İç içe tar.gz veya tar.xz varsa aç
       find "$TMP_WORK/sysroot" -type f \\( -name "*.tar.gz" -o -name "*.tar.xz" -o -name "*.tgz" \\) -exec tar -xf {} -C "$TMP_WORK/sysroot" \\;
       copy_frameworks_from_sysroot "$TMP_WORK/sysroot"
     fi
   fi
 fi
 
-# 2. Yedek: Artifact çekilemezse utmapp/UTM kaynak kodundan iOS ARM64 QEMU sysroot'u doğrudan derle
+# 2. Yedek: Artifact çekilemezse utmapp/UTM kaynak kodundan iOS ARM64 QEMU sysroot'u (tüm mimariler: aarch64, x86_64, ppc, ppc64, riscv64) derle
 if ! find "$FRAMEWORKS_DIR" -maxdepth 2 -name "qemu-aarch64-softmmu.framework" | grep -q .; then
-  echo "Sysroot artifact indirilemedi; utmapp/UTM build_dependencies.sh ile iOS ARM64 QEMU derleniyor..."
+  echo "Sysroot artifact indirilemedi; utmapp/UTM build_dependencies.sh ile iOS ARM64 QEMU (aarch64/x86_64/ppc) derleniyor..."
   git clone --depth 1 https://github.com/utmapp/UTM.git "$TMP_WORK/UTM"
   pushd "$TMP_WORK/UTM" >/dev/null
   chmod +x scripts/build_dependencies.sh
@@ -1036,38 +1296,50 @@ if ! find "$FRAMEWORKS_DIR" -maxdepth 2 -name "qemu-aarch64-softmmu.framework" |
   popd >/dev/null
 fi
 
+for req in qemu-aarch64-softmmu.framework qemu-x86_64-softmmu.framework qemu-ppc-softmmu.framework; do
+  if ! find "$FRAMEWORKS_DIR" -maxdepth 2 -name "$req" | grep -q .; then
+    echo "UYARI: $req bulunamadı!"
+  fi
+done
+
 if ! find "$FRAMEWORKS_DIR" -maxdepth 2 -name "qemu-aarch64-softmmu.framework" | grep -q .; then
   echo "HATA: qemu-aarch64-softmmu.framework üretilemedi!"
   exit 1
 fi
 
-echo "QEMU iOS ARM64 frameworkleri hazır:"
+echo "QEMU iOS frameworkleri hazır:"
 ls -lh "$FRAMEWORKS_DIR"
 `,
   },
   {
     path: 'README.md',
     language: 'markdown',
-    description: 'Türkçe otomatik GitHub Actions IPA derleme, QEMU iOS framework entegrasyonu ve resmi Ubuntu 24.04 ARM64 ISO rehberi.',
+    description: 'Türkçe otomatik GitHub Actions IPA derleme, macOS PPC/x86_64, Windows ve Ubuntu 24.04 ARM64 rehberi.',
     content: `# QemuPocket (iOS QEMU + JIT + Resmi Tam Ubuntu 24.04 LTS Server ARM64 ISO)
 
 UTM mimarisinden esinlenilmiş, iOS 16+ cihazlarda QEMU çalıştıran, JIT destekli, arka planda ses/PiP ile çalışabilen ve **resmi Ubuntu sunucusundan (\`cdimage.ubuntu.com\`) alınan tam sürüm Ubuntu 24.04 LTS Server ARM64 ISO** dosyasını \`.ipa\` paketinin içinde taşıyan SwiftUI projesi.
 
-## 1. GitHub Actions ile Tek Tıkla .ipa Derleme
-1. Bu klasörü yeni bir GitHub deposuna \`push\` edin (ek dosya kopyalamanız gerekmez).
-2. GitHub > **Actions** sekmesine girin.
-3. **Build QemuPocket iOS IPA** iş akışı:
-   - \`scripts/build-qemu-ios.sh\` ile \`utmapp/UTM\`'in \`Sysroot-ios-arm64\` QEMU frameworklerini (\`qemu-aarch64-softmmu.framework\` ve bağımlılıkları) indirir veya kaynak koddan derler ve \`actions/cache\` ile önbelleğe alır.
-   - \`scripts/bootstrap-ubuntu.sh\` ile resmi **\`https://cdimage.ubuntu.com/releases/noble/release/SHA256SUMS\`** üzerinden güncel **Ubuntu 24.04 LTS Server ARM64 ISO** dosyasını indirir, SHA256 doğrulamasını yapar, 32 GB QCOW2 diski ve \`QEMU_EFI.fd\` ile birlikte uygulamaya gömer.
+## 1. GitHub Actions ile .ipa Derleme
+1. Google AI Studio'nun **GitHub sync** özelliği bu depodaki \`.github/workflows/build-ipa.yml\`, \`project.yml\`, \`Sources/\`, \`Resources/\` ve \`scripts/\` dosyalarını doğrudan deponuza eşitler.
+2. GitHub > **Actions** sekmesine girip **\`Build QemuPocket iOS IPA\`** iş akışını çalıştırın (veya \`main\` dalına her push yaptığınızda otomatik başlar).
+3. İş akışı:
+   - \`scripts/build-qemu-ios.sh\` ile \`utmapp/UTM\`'in \`Sysroot-ios-arm64\` QEMU frameworklerini (\`qemu-aarch64-softmmu.framework\`, \`qemu-x86_64-softmmu.framework\`, \`qemu-ppc-softmmu.framework\` ve bağımlılıkları) indirir veya kaynak koddan derler.
+   - \`scripts/bootstrap-ubuntu.sh\` ile resmi **\`https://cdimage.ubuntu.com/releases/noble/release/SHA256SUMS\`** üzerinden güncel **Ubuntu 24.04 LTS Server ARM64 ISO** dosyasını indirir, SHA256 doğrulamasını yapar, 32 GB QCOW2 diski, \`QEMU_EFI.fd\` ve \`OVMF_CODE.fd\` ile birlikte uygulamaya gömer.
    - \`QemuPocket-Ubuntu2404-ARM64-unsigned.ipa\` dosyasını üretir.
-4. İşlem bittiğinde **Artifacts** bölümünden \`QemuPocket-iOS-IPA-Ubuntu2404-Full\` arşivini indirin.
+4. İşlem bittiğinde **Artifacts** bölümünden \`QemuPocket-iOS-IPA-Ubuntu2404-Full\` arşivini indirip TrollStore veya SideStore/AltStore (+ AltJIT / StikDebug) ile kurun.
 
-## 2. Desteklenen Tüm ISO ve Disk Kalıpları
-- ISO-9660, UDF (Windows/Linux DVD), Hybrid Bootable GPT/MBR ISO
+## 2. Desteklenen İşletim Sistemleri ve Mimariler (TCG JIT Çevirisi)
+- **Ubuntu / Linux (\`aarch64\`, \`x86_64\`, \`riscv64\`)**: Ön yüklü Ubuntu 24.04 LTS Server ARM64 tam ISO + VirtIO-GPU.
+- **macOS PowerPC (\`ppc\` / \`ppc64\`)**: \`mac99,via=pmu\`, PowerPC G4 / G5 (\`970fx\`), SunGEM ağ kartı ve OpenBIOS ile Mac OS X 10.4 Tiger / 10.5 Leopard / Mac OS 9.
+- **macOS Intel (\`x86_64\`)**: \`q35\`, \`isa-applesmc\`, ICH9 SATA, \`OVMF_CODE.fd\` ve \`e1000-82545em\` desteği.
+- **Windows (\`x86_64\` & \`aarch64\`)**: Windows 10/11 x64 için Hyper-V TCG hızlandırma bayrakları (\`hv_relaxed,hv_spinlocks,hv_vapic,hv_time\`) + OVMF UEFI; Windows 11 ARM64 için \`QEMU_EFI.fd\` + \`ramfb\`.
+
+## 3. Desteklenen Tüm ISO ve Disk Kalıpları
+- ISO-9660, UDF (Windows/Linux DVD), HFS+/Hybrid Bootable GPT/MBR ISO
 - \`IMG\`, \`DMG\`, \`RAW\`, \`BIN/CUE\`, \`NRG\`, \`MDF\`
 - \`QCOW2\`, \`VDI\`, \`VMDK\`, \`VHD\`, \`VHDX\`
 
-## 3. Ön Yüklü "Ubuntu" VM
+## 4. Ön Yüklü "Ubuntu" VM
 - Adı: \`Ubuntu\`
 - Dahili Resmi ISO: \`Preinstalled/Ubuntu/ubuntu-24.04-live-server-arm64.iso\`
 - Kurulum Diski: \`ubuntu-24.04-server-arm64.qcow2\` (32 GB)

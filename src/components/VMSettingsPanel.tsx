@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Copy, Check, Disc, X, Upload } from 'lucide-react';
-import { BackgroundMode, GPUDevice, JITEngine, VirtualMachine, VMArchitecture } from '../types/vm';
+import { BackgroundMode, GPUDevice, JITEngine, VirtualMachine, VMArchitecture, VMOSFamily } from '../types/vm';
 import { formatQemuCommand } from '../utils/qemuCommand';
 import { formatBytes } from '../utils/isoParser';
 
@@ -35,11 +35,27 @@ export function VMSettingsPanel({
 
   const handleArchChange = (arch: VMArchitecture) => {
     const defaults: Record<VMArchitecture, { machine: string; cpuModel: string; gpu: GPUDevice }> = {
-      aarch64: { machine: 'virt,highmem=on', cpuModel: 'cortex-a72', gpu: 'virtio-gpu-gl-pci' },
-      x86_64: { machine: 'q35', cpuModel: 'max', gpu: 'virtio-gpu-pci' },
+      aarch64: { machine: 'virt,highmem=on', cpuModel: 'cortex-a72', gpu: vm.osFamily === 'windows' ? 'ramfb' : 'virtio-gpu-gl-pci' },
+      x86_64: { machine: vm.osFamily === 'windows' ? 'q35,vmport=off' : 'q35', cpuModel: vm.osFamily === 'macos' ? 'Haswell-v4' : 'max', gpu: 'VGA' },
+      ppc: { machine: 'mac99,via=pmu', cpuModel: 'G4', gpu: 'std' },
+      ppc64: { machine: 'mac99,via=pmu', cpuModel: '970fx', gpu: 'std' },
       riscv64: { machine: 'virt', cpuModel: 'rv64', gpu: 'ramfb' },
     };
     onUpdate({ arch, ...defaults[arch] });
+  };
+
+  const handleOSFamilyChange = (osFamily: VMOSFamily) => {
+    if (osFamily === 'macos' && (vm.arch === 'ppc' || vm.arch === 'ppc64')) {
+      onUpdate({ osFamily, machine: 'mac99,via=pmu', cpuModel: vm.arch === 'ppc' ? 'G4' : '970fx', gpu: 'std' });
+    } else if (osFamily === 'macos' && vm.arch === 'x86_64') {
+      onUpdate({ osFamily, machine: 'q35', cpuModel: 'Haswell-v4', gpu: 'VGA' });
+    } else if (osFamily === 'windows' && vm.arch === 'x86_64') {
+      onUpdate({ osFamily, machine: 'q35,vmport=off', cpuModel: 'max', gpu: 'VGA' });
+    } else if (osFamily === 'windows' && vm.arch === 'aarch64') {
+      onUpdate({ osFamily, machine: 'virt,highmem=on', cpuModel: 'cortex-a72', gpu: 'ramfb' });
+    } else {
+      onUpdate({ osFamily });
+    }
   };
 
   return (
@@ -163,14 +179,29 @@ export function VMSettingsPanel({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[#A4ADBE]">İşlemci Mimarisi</label>
+              <label className="mb-1.5 block text-xs font-medium text-[#A4ADBE]">İşletim Sistemi Profili</label>
+              <select
+                value={vm.osFamily}
+                onChange={(e) => handleOSFamilyChange(e.target.value as VMOSFamily)}
+                className="w-full rounded-lg border border-[#2A303D] bg-[#13161C] px-3 py-2 text-sm text-[#F1F4F9] outline-none focus:border-[#2F80ED]"
+              >
+                <option value="linux">Linux (Ubuntu / Debian / Genel)</option>
+                <option value="macos">macOS (PPC Mac99 · Intel AppleSMC/Q35)</option>
+                <option value="windows">Windows (Hyper-V TCG · OVMF / ARM64)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#A4ADBE]">İşlemci Mimarisi (TCG JIT Çevirisi)</label>
               <select
                 value={vm.arch}
                 onChange={(e) => handleArchChange(e.target.value as VMArchitecture)}
                 className="w-full rounded-lg border border-[#2A303D] bg-[#13161C] px-3 py-2 text-sm text-[#F1F4F9] outline-none focus:border-[#2F80ED]"
               >
-                <option value="aarch64">ARM64 (aarch64 — iPhone/iPad için en hızlı)</option>
-                <option value="x86_64">x86_64 (PC / AMD64 emülasyonu)</option>
+                <option value="aarch64">ARM64 (aarch64 — Ubuntu / Windows 11 ARM64)</option>
+                <option value="x86_64">x86_64 (Intel macOS / Windows 10-11 / Linux)</option>
+                <option value="ppc">PowerPC 32-bit (ppc · Mac OS X Tiger/Leopard)</option>
+                <option value="ppc64">PowerPC 64-bit (ppc64 · G5 / Mac OS X)</option>
                 <option value="riscv64">RISC-V 64-bit (riscv64)</option>
               </select>
             </div>
@@ -241,8 +272,9 @@ export function VMSettingsPanel({
               >
                 <option value="virtio-gpu-gl-pci">virtio-gpu-gl-pci (OpenGL / Metal hızlandırmalı)</option>
                 <option value="virtio-gpu-pci">virtio-gpu-pci (Standart grafik ekran)</option>
-                <option value="ramfb">ramfb (Hafif UEFI framebuffer)</option>
-                <option value="VGA">VGA (Klasik x86 uyumluluk)</option>
+                <option value="ramfb">ramfb (UEFI / Windows ARM64 framebuffer)</option>
+                <option value="VGA">VGA (Windows x64 / macOS x64 uyumluluk)</option>
+                <option value="std">std (-vga std · macOS PowerPC / OpenBIOS)</option>
               </select>
             </div>
 

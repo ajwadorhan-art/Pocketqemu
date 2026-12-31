@@ -23,6 +23,30 @@ struct ContentView: View {
             }
             .navigationTitle("QemuPocket")
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("Yeni VM") {
+                        Button("macOS PowerPC (G4)") {
+                            let vm = VirtualMachine.presetMacOSPPC()
+                            store.vms.append(vm)
+                            selectedVM = vm
+                        }
+                        Button("macOS Intel (x86_64)") {
+                            let vm = VirtualMachine.presetMacOSX64()
+                            store.vms.append(vm)
+                            selectedVM = vm
+                        }
+                        Button("Windows 10/11 (x86_64)") {
+                            let vm = VirtualMachine.presetWindowsX64()
+                            store.vms.append(vm)
+                            selectedVM = vm
+                        }
+                        Button("Windows 11 ARM64") {
+                            let vm = VirtualMachine.presetWindowsARM64()
+                            store.vms.append(vm)
+                            selectedVM = vm
+                        }
+                    }
+                }
                 ToolbarItem(placement: .bottomBar) {
                     Text(jitManager.statusDescription)
                         .font(.caption2)
@@ -46,7 +70,7 @@ struct ContentView: View {
                     Text(
                         QEMUEngineBridge.shared.frameworkAvailable(for: vm.arch)
                             ? "QEMU Motoru: \(vm.arch.frameworkName).framework hazır"
-                            : "QEMU Motoru: Framework eksik"
+                            : "QEMU Motoru: \(vm.arch.frameworkName).framework eksik"
                     )
                     .font(.caption2)
                     .foregroundStyle(QEMUEngineBridge.shared.frameworkAvailable(for: vm.arch) ? .green : .orange)

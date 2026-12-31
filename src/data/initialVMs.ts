@@ -9,6 +9,7 @@ export const INITIAL_VMS: VirtualMachine[] = [
     id: 'vm-ubuntu-2404',
     name: 'Ubuntu',
     osLabel: 'Ubuntu 24.04 LTS Server (ARM64 · Resmi Tam ISO)',
+    osFamily: 'linux',
     osPreset: 'ubuntu-24-04',
     isPreinstalled: true,
     arch: 'aarch64',

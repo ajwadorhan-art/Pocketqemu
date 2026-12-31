@@ -1,10 +1,12 @@
-export type VMArchitecture = 'aarch64' | 'x86_64' | 'riscv64';
+export type VMArchitecture = 'aarch64' | 'x86_64' | 'ppc' | 'ppc64' | 'riscv64';
+
+export type VMOSFamily = 'linux' | 'windows' | 'macos';
 
 export type VMStatus = 'stopped' | 'booting' | 'running' | 'paused';
 
 export type DisplayMode = 'console' | 'graphical';
 
-export type GPUDevice = 'virtio-gpu-pci' | 'virtio-gpu-gl-pci' | 'ramfb' | 'VGA';
+export type GPUDevice = 'virtio-gpu-pci' | 'virtio-gpu-gl-pci' | 'ramfb' | 'VGA' | 'std';
 
 export type JITEngine = 'tcg-jit' | 'tci-safe';
 
@@ -36,7 +38,15 @@ export interface VirtualMachine {
   id: string;
   name: string;
   osLabel: string;
-  osPreset: 'ubuntu-24-04' | 'debian-12' | 'alpine-3' | 'custom-iso';
+  osFamily: VMOSFamily;
+  osPreset:
+    | 'ubuntu-24-04'
+    | 'debian-12'
+    | 'windows-11-x64'
+    | 'windows-11-arm64'
+    | 'macos-ppc'
+    | 'macos-x64'
+    | 'custom-iso';
   isPreinstalled?: boolean;
   arch: VMArchitecture;
   machine: string;
@@ -47,8 +57,8 @@ export interface VirtualMachine {
   diskFile: string;
   gpu: GPUDevice;
   resolution: string;
-  jitEngine: JITEngine;
   jitCacheMB: number;
+  jitEngine: JITEngine;
   backgroundMode: BackgroundMode;
   networkEnabled: boolean;
   sshPortForward: number;

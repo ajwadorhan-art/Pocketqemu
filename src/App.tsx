@@ -22,9 +22,10 @@ function loadInitialVMs(): VirtualMachine[] {
     const parsed = JSON.parse(raw) as VirtualMachine[];
     if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_VMS;
     const sanitized = parsed
-      .filter((vm) => vm.id !== 'vm-alpine-edge' && vm.osPreset !== 'alpine-3')
+      .filter((vm) => vm.id !== 'vm-alpine-edge' && (vm.osPreset as string) !== 'alpine-3')
       .map((vm) => ({
         ...vm,
+        osFamily: vm.osFamily || 'linux',
         status: 'stopped' as const,
         uptimeSeconds: 0,
         cpuUsagePercent: 0,
@@ -171,18 +172,51 @@ export default function App() {
     setTerminalLogs((prev) => ({ ...prev, [vm.id]: initialBoot }));
 
     const t1 = window.setTimeout(() => {
-      appendLines(vm.id, [
-        makeLine('[    0.042] UEFI firmware QEMU_EFI.fd yüklendi', 'muted'),
-        makeLine('[    0.318] Linux kernel 6.8.0-52-generic başlatılıyor...', 'muted'),
-        makeLine(`[    0.840] virtio_gpu: framebuffer hazır (${vm.resolution})`, 'muted'),
-        makeLine('[    1.120] cloud-init: kullanıcı hazır (ubuntu / ubuntu)', 'success'),
-      ]);
+      if (vm.osFamily === 'macos' && (vm.arch === 'ppc' || vm.arch === 'ppc64')) {
+        appendLines(vm.id, [
+          makeLine('[    0.042] OpenBIOS PowerPC (mac99,via=pmu) başlatıldı', 'muted'),
+          makeLine('[    0.318] PowerPC TCG JIT çevirisi (G4/Altivec -> ARM64) hazırlanıyor...', 'muted'),
+          makeLine(`[    0.840] openbios_vga: çerçeve tamponu hazır (${vm.resolution}x32)`, 'muted'),
+          makeLine('[    1.120] SunGEM ağ denetleyicisi ve USB klavye/fare bağlandı.', 'success'),
+        ]);
+      } else if (vm.osFamily === 'macos') {
+        appendLines(vm.id, [
+          makeLine('[    0.042] UEFI firmware OVMF_CODE.fd + AppleSMC OSK yüklendi', 'muted'),
+          makeLine('[    0.318] x86_64 -> ARM64 TCG JIT çevirisi (q35 + ICH9 SATA) hazırlanıyor...', 'muted'),
+          makeLine(`[    0.840] VGA / framebuffer hazır (${vm.resolution})`, 'muted'),
+          makeLine('[    1.120] e1000-82545em Gigabit NIC ve SMBIOS Type 2 bağlandı.', 'success'),
+        ]);
+      } else if (vm.osFamily === 'windows') {
+        appendLines(vm.id, [
+          makeLine(
+            vm.arch === 'x86_64'
+              ? '[    0.042] UEFI firmware OVMF_CODE.fd + Hyper-V TCG bayrakları yüklendi'
+              : '[    0.042] UEFI firmware QEMU_EFI.fd (Windows ARM64) yüklendi',
+            'muted'
+          ),
+          makeLine(
+            vm.arch === 'x86_64'
+              ? '[    0.318] x86_64 -> ARM64 TCG çevirisi (hv_relaxed, hv_vapic, hv_time) hazır...'
+              : '[    0.318] ARM64 yerel çekirdek yükleniyor...',
+            'muted'
+          ),
+          makeLine(`[    0.840] ${vm.gpu}: ekran tamponu hazır (${vm.resolution})`, 'muted'),
+          makeLine('[    1.120] Windows önyükleme ortamı için disk ve ağ bağdaştırıcısı hazır.', 'success'),
+        ]);
+      } else {
+        appendLines(vm.id, [
+          makeLine('[    0.042] UEFI firmware QEMU_EFI.fd yüklendi', 'muted'),
+          makeLine('[    0.318] Linux kernel 6.8.0-52-generic başlatılıyor...', 'muted'),
+          makeLine(`[    0.840] virtio_gpu: framebuffer hazır (${vm.resolution})`, 'muted'),
+          makeLine('[    1.120] cloud-init: kullanıcı hazır (ubuntu / ubuntu)', 'success'),
+        ]);
+      }
     }, 450);
 
     const t2 = window.setTimeout(() => {
       appendLines(vm.id, [
         makeLine(''),
-        makeLine(`${vm.name} (${vm.osLabel}) kullanıma hazır.`, 'success'),
+        makeLine(`${vm.name} (${vm.osLabel}) önizleme oturumu hazır.`, 'success'),
         makeLine('Komutları görmek için "help", ISO detayları için "iso-info" yazın.', 'muted'),
       ]);
       updateVM(vm.id, { status: 'running', cpuUsagePercent: 12, memoryUsedMB: 348 });

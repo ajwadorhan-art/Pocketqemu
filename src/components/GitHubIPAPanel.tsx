@@ -48,7 +48,7 @@ export function GitHubIPAPanel() {
         <div>
           <h2 className="text-sm font-semibold text-[#F1F4F9]">GitHub Actions iOS IPA Projesi</h2>
           <p className="mt-0.5 text-xs text-[#8C95A6]">
-            Otomatik UTM QEMU iOS ARM64 framework kurulumu, <span className="font-mono text-[#C8D0DD]">dlopen</span> motor köprüsü, SHA256 doğrulamalı Ubuntu 24.04 ARM64 ISO, 32 GB QCOW2 disk ve JIT servisi dahil ({IOS_PROJECT_FILES.length} dosya).
+            UTM QEMU iOS frameworkleri (<span className="font-mono text-[#C8D0DD]">aarch64</span>, <span className="font-mono text-[#C8D0DD]">x86_64</span>, <span className="font-mono text-[#C8D0DD]">ppc/ppc64</span>), <span className="font-mono text-[#C8D0DD]">OVMF_CODE.fd</span>, macOS/Windows profilleri ve resmi Ubuntu 24.04 ARM64 ISO dahil ({IOS_PROJECT_FILES.length} dosya).
           </p>
         </div>
 

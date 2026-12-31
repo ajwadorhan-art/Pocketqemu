@@ -311,7 +311,7 @@ export function VMConsoleViewport({
             <div className="flex h-8 shrink-0 items-center justify-between bg-[#0E0D12]/85 px-4 text-xs text-[#E6E9EF] backdrop-blur-sm">
               <div className="flex items-center gap-4">
                 <span className="font-semibold">Aktiviteler</span>
-                <span className="text-[#B8BCC9]">{vm.name} · Ubuntu 24.04.2 LTS</span>
+                <span className="text-[#B8BCC9]">{vm.name} · {vm.osLabel}</span>
               </div>
               <div className="font-mono text-[11px] tabular-nums text-[#D7DCE6]">
                 CPU {vm.cpuUsagePercent}% · RAM {vm.memoryUsedMB}/{vm.ramMB} MB · {formatUptime(vm.uptimeSeconds)}
@@ -376,7 +376,7 @@ export function VMConsoleViewport({
                         ? `ubuntu@${vm.name.toLowerCase().replace(/[^a-z0-9-]/g, '-')}: ${displayCwd}`
                         : activeDesktopWindow === 'files'
                           ? 'Dosyalar — /home/ubuntu'
-                          : 'Sistem Bilgisi — VirtIO-GPU'}
+                          : `Sistem Bilgisi — ${vm.gpu}`}
                     </span>
                     <span className="font-mono text-[11px] text-[#9AA3B5] tabular-nums">
                       {vm.resolution} · {vm.gpu}
