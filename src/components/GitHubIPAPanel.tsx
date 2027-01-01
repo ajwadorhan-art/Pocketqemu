@@ -27,6 +27,15 @@ export function GitHubIPAPanel() {
       for (const file of IOS_PROJECT_FILES) {
         zip.file(file.path, file.content);
       }
+      try {
+        const iconRes = await fetch('/qemupocket-icon.png');
+        if (iconRes.ok) {
+          const iconBytes = await iconRes.arrayBuffer();
+          zip.file('Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png', iconBytes);
+        }
+      } catch {
+        // ignore icon fetch failure
+      }
       const blob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -48,7 +57,7 @@ export function GitHubIPAPanel() {
         <div>
           <h2 className="text-sm font-semibold text-[#F1F4F9]">GitHub Actions iOS IPA Projesi</h2>
           <p className="mt-0.5 text-xs text-[#8C95A6]">
-            UTM QEMU iOS frameworkleri (<span className="font-mono text-[#C8D0DD]">aarch64</span>, <span className="font-mono text-[#C8D0DD]">x86_64</span>, <span className="font-mono text-[#C8D0DD]">ppc/ppc64</span>), <span className="font-mono text-[#C8D0DD]">OVMF_CODE.fd</span>, macOS/Windows profilleri ve resmi Ubuntu 24.04 ARM64 ISO dahil ({IOS_PROJECT_FILES.length} dosya).
+            UTM QEMU iOS frameworkleri (<span className="font-mono text-[#C8D0DD]">aarch64</span>, <span className="font-mono text-[#C8D0DD]">x86_64</span>, <span className="font-mono text-[#C8D0DD]">ppc/ppc64</span>), canlı QMP ekranı, seri konsol, <span className="font-mono text-[#C8D0DD]">OVMF_CODE.fd</span> ve uygulama ikonu dahil — dahili ISO yoktur ({IOS_PROJECT_FILES.length} dosya).
           </p>
         </div>
 
@@ -72,15 +81,15 @@ export function GitHubIPAPanel() {
           </p>
         </div>
         <div className="px-5 py-3">
-          <div className="font-semibold text-[#F1F4F9]">2. QEMU + Ubuntu ISO + .IPA Üret</div>
+          <div className="font-semibold text-[#F1F4F9]">2. Hafif .IPA Üret</div>
           <p className="mt-0.5 text-[#8C95A6]">
-            <span className="font-mono text-[#C8D0DD]">macos-latest</span> (macOS 15+) koşucusu QEMU frameworklerini ve resmi <span className="font-mono text-[#C8D0DD]">ubuntu-24.04-live-server-arm64.iso</span> dosyasını indirip <span className="font-mono text-[#C8D0DD]">.ipa</span> içine gömer.
+            <span className="font-mono text-[#C8D0DD]">macos-latest</span> (macOS 15+) koşucusu yalnızca QEMU frameworklerini ve UEFI firmware dosyalarını derleyip <span className="font-mono text-[#C8D0DD]">QemuPocket-unsigned.ipa</span> üretir (dahili ISO gömülmez).
           </p>
         </div>
         <div className="px-5 py-3">
-          <div className="font-semibold text-[#F1F4F9]">3. Yükle ve JIT Aç</div>
+          <div className="font-semibold text-[#F1F4F9]">3. Yükle ve Kendi ISO'nu Seç</div>
           <p className="mt-0.5 text-[#8C95A6]">
-            TrollStore ile doğrudan veya SideStore / AltStore + AltJIT / StikDebug ile JIT açarak çalıştırın.
+            TrollStore veya SideStore + AltJIT / StikDebug ile kurup istediğiniz ISO, DMG, IMG veya QCOW2 kalıbını Dosyalar'dan bağlayın.
           </p>
         </div>
       </div>

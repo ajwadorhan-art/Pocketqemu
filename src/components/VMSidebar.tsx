@@ -38,9 +38,16 @@ export function VMSidebar({
   return (
     <aside className="flex w-full shrink-0 flex-col border-b border-[#232833] bg-[#13161C] lg:min-h-0 lg:w-[272px] lg:border-b-0 lg:border-r">
       <div className="flex items-center justify-between border-b border-[#232833] px-4 py-3.5">
-        <span className="text-[15px] font-semibold tracking-tight text-[#F1F4F9] whitespace-nowrap shrink-0">
-          QemuPocket
-        </span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img
+            src="/qemupocket-icon.png"
+            alt="QemuPocket"
+            className="h-7 w-7 shrink-0 rounded-lg border border-white/10 object-cover"
+          />
+          <span className="text-[15px] font-semibold tracking-tight text-[#F1F4F9] whitespace-nowrap shrink-0">
+            QemuPocket
+          </span>
+        </div>
         <button
           type="button"
           onClick={onCreateNew}
@@ -83,7 +90,7 @@ export function VMSidebar({
                     style={{ backgroundColor: vm.accentHex }}
                     aria-hidden="true"
                   >
-                    {vm.isPreinstalled ? 'U' : <Monitor className="h-4 w-4" />}
+                    <Monitor className="h-4 w-4" />
                   </div>
 
                   <div className="min-w-0 flex-1">
@@ -121,20 +128,18 @@ export function VMSidebar({
                         >
                           <Copy className="h-3 w-3" />
                         </button>
-                        {!vm.isPreinstalled && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDelete(vm.id);
-                            }}
-                            className="rounded p-1 text-[#8C95A6] hover:bg-[#3A1F24] hover:text-[#F87171]"
-                            title="Sil"
-                            aria-label={`${vm.name} sil`}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDelete(vm.id);
+                          }}
+                          className="rounded p-1 text-[#8C95A6] hover:bg-[#3A1F24] hover:text-[#F87171]"
+                          title="Sil"
+                          aria-label={`${vm.name} sil`}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
                       </div>
                     </div>
                   </div>

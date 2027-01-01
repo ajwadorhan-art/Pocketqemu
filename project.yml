@@ -22,9 +22,7 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-      - path: Resources/Preinstalled
-        type: folder
-        buildPhase: resources
+      - path: Resources/Assets.xcassets
       - path: Resources/Firmware
         type: folder
         optional: true

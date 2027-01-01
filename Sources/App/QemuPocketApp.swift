@@ -17,7 +17,6 @@ struct QemuPocketApp: App {
                 .preferredColorScheme(.dark)
                 .onAppear {
                     jitManager.refreshStatus()
-                    store.ensurePreinstalledUbuntu()
                 }
                 .onOpenURL { url in
                     if url.scheme == "qemupocket" && url.host == "jit-enabled" {

@@ -2,64 +2,76 @@ import Foundation
 import SwiftUI
 
 final class VMStore: ObservableObject {
-    @Published var vms: [VirtualMachine] = []
-    @Published var ubuntuISOStatus: String = "Kontrol ediliyor..."
+    @Published var vms: [VirtualMachine] = [] {
+        didSet { saveVMs() }
+    }
 
-    static let officialReleaseBaseURL = URL(
-        string: "https://cdimage.ubuntu.com/releases/noble/release/"
-    )!
+    private var storageURL: URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("vms.json")
+    }
 
-    func ensurePreinstalledUbuntu() {
-        var ubuntu = VirtualMachine.preinstalledUbuntu
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let vmDir = docs.appendingPathComponent("Ubuntu")
-        try? FileManager.default.createDirectory(at: vmDir, withIntermediateDirectories: true)
+    init() {
+        loadVMs()
+    }
 
-        if let bundledISO = Bundle.main.url(
-            forResource: "ubuntu-24.04-live-server-arm64",
-            withExtension: "iso",
-            subdirectory: "Preinstalled/Ubuntu"
-        ) ?? Bundle.main.url(
-            forResource: "ubuntu-24.04-live-server-arm64",
-            withExtension: "iso"
-        ) {
-            ubuntu.attachedISOPath = bundledISO.path
-            ubuntu.bootFromISO = true
-            let sizeBytes = (try? FileManager.default.attributesOfItem(atPath: bundledISO.path)[.size] as? NSNumber)?.int64Value ?? 0
-            let gb = Double(sizeBytes) / 1_073_741_824.0
-            ubuntuISOStatus = String(format: "Resmi Ubuntu 24.04 ARM64 ISO hazır (%.2f GB · IPA içinde)", gb)
-        } else {
-            ubuntuISOStatus = "Dahili ISO bulunamadı"
+    private func loadVMs() {
+        guard let url = storageURL,
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([VirtualMachine].self, from: data) else {
+            return
         }
+        vms = decoded
+    }
 
-        let destDisk = vmDir.appendingPathComponent(ubuntu.diskFileName)
-        if !FileManager.default.fileExists(atPath: destDisk.path),
-           let bundledDisk = Bundle.main.url(
-               forResource: "ubuntu-24.04-server-arm64",
-               withExtension: "qcow2",
-               subdirectory: "Preinstalled/Ubuntu"
-           ) ?? Bundle.main.url(forResource: "ubuntu-24.04-server-arm64", withExtension: "qcow2") {
-            try? FileManager.default.copyItem(at: bundledDisk, to: destDisk)
+    private func saveVMs() {
+        guard let url = storageURL,
+              let encoded = try? JSONEncoder().encode(vms) else { return }
+        try? encoded.write(to: url, options: .atomic)
+    }
+
+    func addVM(_ vm: VirtualMachine) {
+        vms.append(vm)
+    }
+
+    func updateVM(_ vm: VirtualMachine) {
+        if let idx = vms.firstIndex(where: { $0.id == vm.id }) {
+            vms[idx] = vm
         }
+    }
 
-        let destSeed = vmDir.appendingPathComponent("ubuntu-24.04-seed.iso")
-        if !FileManager.default.fileExists(atPath: destSeed.path),
-           let bundledSeed = Bundle.main.url(
-               forResource: "ubuntu-24.04-seed",
-               withExtension: "iso",
-               subdirectory: "Preinstalled/Ubuntu"
-           ) ?? Bundle.main.url(forResource: "ubuntu-24.04-seed", withExtension: "iso") {
-            try? FileManager.default.copyItem(at: bundledSeed, to: destSeed)
-        }
+    func cloneVM(_ vm: VirtualMachine) -> VirtualMachine {
+        var copy = vm
+        copy.id = UUID()
+        copy.name = "\(vm.name) Kopya"
+        copy.isPreinstalled = false
+        copy.sshPortForward = vm.sshPortForward + 10
+        copy.diskFileName = "\(copy.name.lowercased().replacingOccurrences(of: " ", with: "-")).qcow2"
+        vms.append(copy)
+        return copy
+    }
 
-        if !vms.contains(where: { $0.name == "Ubuntu" }) {
-            vms.insert(ubuntu, at: 0)
+    func deleteVM(_ vm: VirtualMachine) {
+        vms.removeAll { $0.id == vm.id }
+    }
+
+    func detachISO(from vmID: UUID) {
+        if let idx = vms.firstIndex(where: { $0.id == vmID }) {
+            vms[idx].attachedISOPath = nil
+            vms[idx].attachedISOName = nil
+            vms[idx].attachedISOFormat = nil
+            vms[idx].attachedISOSizeBytes = nil
+            vms[idx].bootFromISO = false
         }
     }
 
     func importAnyImage(from securityScopedURL: URL, to vmID: UUID) throws {
-        guard securityScopedURL.startAccessingSecurityScopedResource() else { return }
-        defer { securityScopedURL.stopAccessingSecurityScopedResource() }
+        let accessed = securityScopedURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                securityScopedURL.stopAccessingSecurityScopedResource()
+            }
+        }
 
         guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
         let isoDir = docs.appendingPathComponent("ISOs")
@@ -71,9 +83,28 @@ final class VMStore: ObservableObject {
         }
         try FileManager.default.copyItem(at: securityScopedURL, to: dest)
 
+        let sizeBytes = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.int64Value ?? 0
+        let formatLabel = detectFormatLabel(for: dest)
+
         if let idx = vms.firstIndex(where: { $0.id == vmID }) {
             vms[idx].attachedISOPath = dest.path
+            vms[idx].attachedISOName = dest.lastPathComponent
+            vms[idx].attachedISOFormat = formatLabel
+            vms[idx].attachedISOSizeBytes = sizeBytes
             vms[idx].bootFromISO = true
+        }
+    }
+
+    private func detectFormatLabel(for url: URL) -> String {
+        let ext = url.pathExtension.lowercased()
+        switch ext {
+        case "iso": return "ISO-9660 / UDF Kalıbı"
+        case "dmg": return "Apple DMG Kalıbı"
+        case "img", "raw": return "Ham Disk Kalıbı (RAW/IMG)"
+        case "qcow2": return "QEMU QCOW2 Disk"
+        case "vdi", "vmdk", "vhd", "vhdx": return "Sanal Disk (\(ext.uppercased()))"
+        case "bin", "cue", "nrg", "mdf": return "Optik Kalıp (\(ext.uppercased()))"
+        default: return "Evrensel Kalıp"
         }
     }
 }

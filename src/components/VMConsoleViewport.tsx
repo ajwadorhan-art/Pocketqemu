@@ -259,7 +259,7 @@ export function VMConsoleViewport({
               className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl text-2xl font-bold text-white"
               style={{ backgroundColor: vm.accentHex }}
             >
-              {vm.isPreinstalled ? 'U' : <Monitor className="h-8 w-8" />}
+              <Monitor className="h-8 w-8" />
             </div>
             <h2 className="text-xl font-semibold tracking-tight text-[#F1F4F9]">
               {vm.name}

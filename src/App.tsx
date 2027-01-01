@@ -13,15 +13,15 @@ import { CreateVMModal } from './components/CreateVMModal';
 
 type WorkspaceTab = 'console' | 'settings' | 'github-ipa';
 
-const STORAGE_KEY = 'qemupocket_vms_v3';
+const STORAGE_KEY = 'qemupocket_vms_v4';
 
 function loadInitialVMs(): VirtualMachine[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL_VMS;
     const parsed = JSON.parse(raw) as VirtualMachine[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_VMS;
-    const sanitized = parsed
+    if (!Array.isArray(parsed)) return INITIAL_VMS;
+    return parsed
       .filter((vm) => vm.id !== 'vm-alpine-edge' && (vm.osPreset as string) !== 'alpine-3')
       .map((vm) => ({
         ...vm,
@@ -31,10 +31,6 @@ function loadInitialVMs(): VirtualMachine[] {
         cpuUsagePercent: 0,
         memoryUsedMB: 0,
       }));
-    if (!sanitized.some((vm) => vm.name === 'Ubuntu')) {
-      return [INITIAL_VMS[0], ...sanitized];
-    }
-    return sanitized;
   } catch {
     return INITIAL_VMS;
   }
@@ -46,7 +42,7 @@ function makeLine(text: string, tone: TerminalLine['tone'] = 'default'): Termina
 
 export default function App() {
   const [vms, setVms] = useState<VirtualMachine[]>(loadInitialVMs);
-  const [selectedId, setSelectedId] = useState<string>(() => loadInitialVMs()[0].id);
+  const [selectedId, setSelectedId] = useState<string>(() => loadInitialVMs()[0]?.id || '');
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('console');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [audioKeepAliveActive, setAudioKeepAliveActive] = useState(false);
@@ -59,7 +55,7 @@ export default function App() {
   const bootTimersRef = useRef<Record<string, number[]>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const selectedVM = vms.find((vm) => vm.id === selectedId) || vms[0];
+  const selectedVM = vms.find((vm) => vm.id === selectedId) || vms[0] || null;
 
   // Save VM configs (excluding transient runtime state)
   useEffect(() => {
@@ -279,6 +275,10 @@ export default function App() {
   };
 
   const handleISOFile = async (file: File) => {
+    if (!selectedVM) {
+      showNotice('Önce bir sanal makine oluşturun.');
+      return;
+    }
     try {
       const metadata = await parseISOFile(file);
       updateVM(selectedVM.id, {
@@ -335,11 +335,11 @@ export default function App() {
 
   const handleDeleteVM = (id: string) => {
     const target = vms.find((v) => v.id === id);
-    if (!target || target.isPreinstalled) return;
+    if (!target) return;
     clearBootTimers(id);
     setVms((prev) => {
       const next = prev.filter((v) => v.id !== id);
-      if (selectedId === id && next[0]) setSelectedId(next[0].id);
+      if (selectedId === id) setSelectedId(next[0]?.id || '');
       return next;
     });
     showNotice(`"${target.name}" silindi.`);
@@ -363,7 +363,7 @@ export default function App() {
 
       <VMSidebar
         vms={vms}
-        selectedId={selectedVM.id}
+        selectedId={selectedVM?.id || ''}
         onSelect={(id) => setSelectedId(id)}
         onCreateNew={() => setShowCreateModal(true)}
         onClone={handleCloneVM}
@@ -376,10 +376,12 @@ export default function App() {
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#232833] bg-[#13161C] px-5 py-3">
           <div className="min-w-0">
             <h1 className="truncate text-[15px] font-semibold text-[#F1F4F9]">
-              {selectedVM.name}
+              {selectedVM ? selectedVM.name : 'QemuPocket'}
             </h1>
             <p className="truncate text-xs text-[#8C95A6]">
-              {selectedVM.osLabel} · {selectedVM.arch} · {selectedVM.cpuCores} vCPU · {(selectedVM.ramMB / 1024).toFixed(selectedVM.ramMB % 1024 === 0 ? 0 : 1)} GB RAM
+              {selectedVM
+                ? `${selectedVM.osLabel} · ${selectedVM.arch} · ${selectedVM.cpuCores} vCPU · ${(selectedVM.ramMB / 1024).toFixed(selectedVM.ramMB % 1024 === 0 ? 0 : 1)} GB RAM`
+                : 'Dahili ISO içermez · Kendi ISO, DMG, IMG veya QCOW2 dosyanızı ekleyin'}
             </p>
           </div>
 
@@ -431,7 +433,37 @@ export default function App() {
         )}
 
         {/* Active View */}
-        {activeTab === 'console' && (
+        {activeTab === 'github-ipa' ? (
+          <GitHubIPAPanel />
+        ) : !selectedVM ? (
+          <div className="flex flex-1 flex-col items-center justify-center bg-[#0A0C10] px-6 py-12 text-center">
+            <img
+              src="/qemupocket-icon.png"
+              alt="QemuPocket"
+              className="mb-5 h-16 w-16 rounded-2xl border border-white/10 object-cover"
+            />
+            <h2 className="text-xl font-semibold text-[#F1F4F9]">Henüz sanal makine yok</h2>
+            <p className="mt-2 max-w-md text-sm text-[#8C95A6]">
+              Dahili ISO içermez. Yeni bir sanal makine oluşturup kendi Ubuntu, macOS PowerPC/Intel, Windows veya özel ISO/DMG/IMG kalıbınızı bağlayın.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(true)}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#2F80ED] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#256FD1]"
+              >
+                Yeni VM Oluştur
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('github-ipa')}
+                className="inline-flex items-center gap-2 rounded-lg border border-[#2C3340] px-4 py-2.5 text-sm font-medium text-[#D7DCE6] transition-colors hover:bg-[#1A1F29]"
+              >
+                GitHub IPA Dosyaları
+              </button>
+            </div>
+          </div>
+        ) : activeTab === 'console' ? (
           <VMConsoleViewport
             vm={selectedVM}
             lines={terminalLogs[selectedVM.id] || []}
@@ -456,9 +488,7 @@ export default function App() {
             onPickISO={() => fileInputRef.current?.click()}
             onToggleAudioKeepAlive={handleToggleAudioKeepAlive}
           />
-        )}
-
-        {activeTab === 'settings' && (
+        ) : (
           <VMSettingsPanel
             vm={selectedVM}
             onUpdate={(patch) => updateVM(selectedVM.id, patch)}
@@ -470,8 +500,6 @@ export default function App() {
             onFileDrop={(file) => void handleISOFile(file)}
           />
         )}
-
-        {activeTab === 'github-ipa' && <GitHubIPAPanel />}
       </main>
 
       {showCreateModal && (

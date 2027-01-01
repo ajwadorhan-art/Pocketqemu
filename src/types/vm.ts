@@ -81,7 +81,7 @@ export interface TerminalLine {
 
 export interface IOSProjectFile {
   path: string;
-  language: 'yaml' | 'swift' | 'xml' | 'bash' | 'markdown' | 'plist';
+  language: 'yaml' | 'swift' | 'xml' | 'bash' | 'markdown' | 'plist' | 'json';
   description: string;
   content: string;
 }

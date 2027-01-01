@@ -1,27 +1,154 @@
 import Foundation
+import UIKit
 
 final class QEMURunner: ObservableObject {
     @Published var isRunning = false
+    @Published var isPaused = false
+    @Published var activeVMID: UUID?
     @Published var consoleLog: String = ""
+    @Published var framebufferImage: UIImage?
+    @Published var qmpConnected = false
+    @Published var serialConnected = false
+
+    private let qmpClient = QMPClient()
+    private let serialClient = SerialSocketClient()
+    private var frameTimer: Timer?
+    private var activeFramePath: String = ""
 
     func launch(vm: VirtualMachine, jitAvailable: Bool) {
         guard !isRunning else { return }
         guard let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
 
-        let args = buildArguments(for: vm, jitAvailable: jitAvailable, docsURL: docsURL)
+        let tmp = FileManager.default.temporaryDirectory
+        let qmpSocketPath = tmp.appendingPathComponent("\(vm.id)-qmp.sock").path
+        let serialSocketPath = tmp.appendingPathComponent("\(vm.id)-serial.sock").path
+        activeFramePath = tmp.appendingPathComponent("\(vm.id)-frame.ppm").path
+
+        try? FileManager.default.removeItem(atPath: qmpSocketPath)
+        try? FileManager.default.removeItem(atPath: serialSocketPath)
+        try? FileManager.default.removeItem(atPath: activeFramePath)
+
+        let args = buildArguments(
+            for: vm,
+            jitAvailable: jitAvailable,
+            docsURL: docsURL,
+            qmpSocketPath: qmpSocketPath,
+            serialSocketPath: serialSocketPath
+        )
+
         isRunning = true
-        consoleLog += "Başlatılıyor: \(vm.name) (\(vm.arch.rawValue) · \(vm.osFamily.rawValue))\n"
+        isPaused = false
+        activeVMID = vm.id
+        framebufferImage = nil
+        consoleLog = "Başlatılıyor: \(vm.name) (\(vm.arch.rawValue) · \(vm.osFamily.rawValue))\n"
+        consoleLog += "QEMU argümanları: \(args.joined(separator: " "))\n\n"
 
         QEMUEngineBridge.shared.startQEMU(
             arch: vm.arch,
             arguments: args,
             onLog: { [weak self] line in
-                self?.consoleLog += line + "\n"
+                self?.appendConsole(line + "\n")
             },
             onExit: { [weak self] _ in
-                self?.isRunning = false
+                self?.cleanupSession()
             }
         )
+
+        qmpClient.connect(socketPath: qmpSocketPath) { [weak self] ok in
+            guard let self else { return }
+            self.qmpConnected = ok
+            if ok {
+                self.startFramebufferPolling()
+            }
+        }
+
+        serialClient.connect(socketPath: serialSocketPath) { [weak self] chunk in
+            guard let self else { return }
+            self.serialConnected = true
+            self.appendConsole(chunk)
+        }
+    }
+
+    func pauseToggle() {
+        guard isRunning else { return }
+        if isPaused {
+            qmpClient.sendCommand("cont")
+            isPaused = false
+            appendConsole("\n[QMP] Sanal makine devam ettiriliyor.\n")
+        } else {
+            qmpClient.sendCommand("stop")
+            isPaused = true
+            appendConsole("\n[QMP] Sanal makine duraklatıldı.\n")
+        }
+    }
+
+    func reboot() {
+        guard isRunning else { return }
+        qmpClient.sendCommand("system_reset")
+        isPaused = false
+        appendConsole("\n[QMP] Sistem yeniden başlatılıyor...\n")
+    }
+
+    func stop() {
+        guard isRunning else { return }
+        appendConsole("\n[QMP] Sanal makine kapatılıyor...\n")
+        qmpClient.sendCommand("quit")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            if self?.isRunning == true {
+                self?.cleanupSession()
+            }
+        }
+    }
+
+    func sendSerialText(_ text: String) {
+        serialClient.send(text)
+    }
+
+    func sendSerialControlByte(_ byte: UInt8) {
+        serialClient.sendControlByte(byte)
+    }
+
+    func sendKey(qcode: String) {
+        qmpClient.sendKey(qcode: qcode)
+    }
+
+    func sendCtrlCombo(qcode: String) {
+        qmpClient.sendCtrlCombo(qcode: qcode)
+    }
+
+    func sendMouseTap(normalizedX: Double, normalizedY: Double) {
+        qmpClient.sendAbsoluteTap(normalizedX: normalizedX, normalizedY: normalizedY)
+    }
+
+    private func startFramebufferPolling() {
+        frameTimer?.invalidate()
+        frameTimer = Timer.scheduledTimer(withTimeInterval: 0.14, repeats: true) { [weak self] _ in
+            guard let self, self.isRunning, !self.isPaused else { return }
+            self.qmpClient.captureFramebuffer(ppmPath: self.activeFramePath) { [weak self] image in
+                if let image {
+                    self?.framebufferImage = image
+                }
+            }
+        }
+    }
+
+    private func cleanupSession() {
+        frameTimer?.invalidate()
+        frameTimer = nil
+        qmpClient.disconnect()
+        serialClient.disconnect()
+        isRunning = false
+        isPaused = false
+        qmpConnected = false
+        serialConnected = false
+        activeVMID = nil
+    }
+
+    private func appendConsole(_ text: String) {
+        consoleLog.append(text)
+        if consoleLog.count > 24000 {
+            consoleLog = String(consoleLog.suffix(18000))
+        }
     }
 
     private func resolveFirmware(named name: String, ext: String, docsURL: URL) -> String? {
@@ -53,19 +180,16 @@ final class QEMURunner: ObservableObject {
             withUnsafeBytes(of: &be) { data.replaceSubrange(offset..<(offset + 2), with: $0) }
         }
 
-        // QCOW2 v2 header
-        writeUInt32(0x514649fb, at: 0) // "QFI\xfb"
-        writeUInt32(2, at: 4)          // version 2
-        writeUInt32(16, at: 20)        // cluster_bits (64 KB)
+        writeUInt32(0x514649fb, at: 0)
+        writeUInt32(2, at: 4)
+        writeUInt32(16, at: 20)
         writeUInt64(totalSizeBytes, at: 24)
         writeUInt32(l1Size, at: 36)
-        writeUInt64(UInt64(clusterSize), at: 40)     // L1 table at cluster 1
-        writeUInt64(UInt64(clusterSize * 2), at: 48) // refcount table at cluster 2
-        writeUInt32(1, at: 56)                       // 1 refcount table cluster
+        writeUInt64(UInt64(clusterSize), at: 40)
+        writeUInt64(UInt64(clusterSize * 2), at: 48)
+        writeUInt32(1, at: 56)
 
-        // Refcount table entry -> cluster 3
         writeUInt64(UInt64(clusterSize * 3), at: clusterSize * 2)
-        // Mark clusters 0..3 as allocated in refcount block
         for i in 0..<4 {
             writeUInt16(1, at: (clusterSize * 3) + (i * 2))
         }
@@ -73,7 +197,13 @@ final class QEMURunner: ObservableObject {
         try? data.write(to: url, options: .atomic)
     }
 
-    func buildArguments(for vm: VirtualMachine, jitAvailable: Bool, docsURL: URL) -> [String] {
+    func buildArguments(
+        for vm: VirtualMachine,
+        jitAvailable: Bool,
+        docsURL: URL,
+        qmpSocketPath: String? = nil,
+        serialSocketPath: String? = nil
+    ) -> [String] {
         var args: [String] = []
         let vmDir = docsURL.appendingPathComponent(vm.name)
         try? FileManager.default.createDirectory(at: vmDir, withIntermediateDirectories: true)
@@ -129,13 +259,6 @@ final class QEMURunner: ObservableObject {
             args += ["-drive", "if=virtio,file=\(diskURL.path),format=qcow2,cache=writeback"]
         }
 
-        if vm.isPreinstalled {
-            let seedURL = vmDir.appendingPathComponent("ubuntu-24.04-seed.iso")
-            if FileManager.default.fileExists(atPath: seedURL.path) {
-                args += ["-drive", "if=virtio,file=\(seedURL.path),media=cdrom,readonly=on"]
-            }
-        }
-
         if let isoPath = vm.attachedISOPath {
             args += ["-drive", "if=none,id=cdrom0,file=\(isoPath),media=cdrom,readonly=on"]
             if vm.arch == .ppc || vm.arch == .ppc64 {
@@ -157,6 +280,8 @@ final class QEMURunner: ObservableObject {
             args += ["-vga", "std"]
         } else if vm.gpuDevice == "VGA" || vm.gpuDevice == "std" {
             args += ["-vga", vm.gpuDevice]
+        } else if vm.gpuDevice == "ramfb" {
+            args += ["-device", "ramfb"]
         } else if dims.count == 2 {
             args += ["-device", "\(vm.gpuDevice),xres=\(dims[0]),yres=\(dims[1])"]
         }
@@ -168,22 +293,28 @@ final class QEMURunner: ObservableObject {
             args += ["-device", "usb-kbd", "-device", "usb-tablet"]
         }
 
-        let netDevice: String
-        if vm.arch == .ppc || vm.arch == .ppc64 {
-            netDevice = "sungem"
-        } else if vm.osFamily == .macos && vm.arch == .x86_64 {
-            netDevice = "e1000-82545em"
-        } else if vm.osFamily == .windows && vm.arch == .x86_64 {
-            netDevice = "e1000"
-        } else {
-            netDevice = "virtio-net-pci"
+        if vm.networkEnabled {
+            let netDevice: String
+            if vm.arch == .ppc || vm.arch == .ppc64 {
+                netDevice = "sungem"
+            } else if vm.osFamily == .macos && vm.arch == .x86_64 {
+                netDevice = "e1000-82545em"
+            } else if vm.osFamily == .windows && vm.arch == .x86_64 {
+                netDevice = "e1000"
+            } else {
+                netDevice = "virtio-net-pci"
+            }
+            args += ["-device", "\(netDevice),netdev=net0"]
+            args += ["-netdev", "user,id=net0,hostfwd=tcp::\(vm.sshPortForward)-:22"]
         }
-        args += ["-device", "\(netDevice),netdev=net0"]
-        args += ["-netdev", "user,id=net0,hostfwd=tcp::\(vm.sshPortForward)-:22"]
 
         let tmp = FileManager.default.temporaryDirectory
-        args += ["-qmp", "unix:\(tmp.appendingPathComponent("\(vm.id)-qmp.sock").path),server=on,wait=off"]
-        args += ["-spice", "unix=on,addr=\(tmp.appendingPathComponent("\(vm.id)-spice.sock").path),disable-ticketing=on"]
+        let qmpPath = qmpSocketPath ?? tmp.appendingPathComponent("\(vm.id)-qmp.sock").path
+        let serialPath = serialSocketPath ?? tmp.appendingPathComponent("\(vm.id)-serial.sock").path
+
+        args += ["-qmp", "unix:\(qmpPath),server=on,wait=off"]
+        args += ["-chardev", "socket,id=serial0,path=\(serialPath),server=on,wait=off"]
+        args += ["-serial", "chardev:serial0"]
         args += ["-display", "none"]
         return args
     }

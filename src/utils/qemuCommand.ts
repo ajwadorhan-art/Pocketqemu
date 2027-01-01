@@ -53,20 +53,9 @@ export function buildQemuArgs(vm: VirtualMachine): string[] {
     );
   }
 
-  // Pre-installed cloud-init seed & full ARM64 ISO for Ubuntu
-  if (vm.isPreinstalled && vm.osPreset === 'ubuntu-24-04') {
-    args.push(
-      '-drive',
-      `if=virtio,file=Documents/${vm.name}/ubuntu-24.04-seed.iso,media=cdrom,readonly=on`
-    );
-  }
-
   // Attached ISO / Disk Image
   if (vm.attachedISO) {
-    const isoPath =
-      vm.isPreinstalled && vm.attachedISO.fileName === 'ubuntu-24.04-live-server-arm64.iso'
-        ? `Bundle/Preinstalled/Ubuntu/${vm.attachedISO.fileName}`
-        : `Documents/ISOs/${vm.attachedISO.fileName}`;
+    const isoPath = `Documents/ISOs/${vm.attachedISO.fileName}`;
     args.push('-drive', `if=none,id=cdrom0,file=${isoPath},media=cdrom,readonly=on`);
     if (vm.arch === 'ppc' || vm.arch === 'ppc64') {
       args.push('-device', 'ide-cd,drive=cdrom0');
