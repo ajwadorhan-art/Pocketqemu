@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Play,
-  Square,
   Pause,
   RotateCcw,
+  Power,
   Disc,
   Monitor,
   Terminal,
@@ -12,6 +12,11 @@ import {
   HardDrive,
   Volume2,
   VolumeX,
+  Keyboard,
+  Trash2,
+  Copy,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { DisplayMode, TerminalLine, VirtualMachine } from '../types/vm';
 import { AVAILABLE_COMMANDS, EditorRequest, formatUptime, VirtualFS } from '../utils/ubuntuShell';
@@ -34,6 +39,10 @@ interface VMConsoleViewportProps {
   onDisplayModeChange: (mode: DisplayMode) => void;
   onRunCommand: (cmd: string) => void;
   onPickISO: () => void;
+  onDetachISO: () => void;
+  onOpenSettings: () => void;
+  onClone: () => void;
+  onDelete: () => void;
   onToggleAudioKeepAlive: () => void;
 }
 
@@ -53,6 +62,10 @@ export function VMConsoleViewport({
   onDisplayModeChange,
   onRunCommand,
   onPickISO,
+  onDetachISO,
+  onOpenSettings,
+  onClone,
+  onDelete,
   onToggleAudioKeepAlive,
 }: VMConsoleViewportProps) {
   const [commandInput, setCommandInput] = useState('');
@@ -61,6 +74,7 @@ export function VMConsoleViewport({
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
   const [activeDesktopWindow, setActiveDesktopWindow] = useState<'terminal' | 'files' | 'system'>('terminal');
+  const [showKeyboardBar, setShowKeyboardBar] = useState(true);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -154,151 +168,244 @@ export function VMConsoleViewport({
   const displayCwd = cwd === '/home/ubuntu' ? '~' : cwd.replace('/home/ubuntu', '~');
   const homeFiles = Object.keys(fs.files).filter((p) => p.startsWith('/home/ubuntu/'));
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col lg:overflow-hidden">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#232833] bg-[#13161C] px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          {vm.status === 'stopped' ? (
-            <button
-              type="button"
-              onClick={onStart}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2F80ED] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#256FD1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F80ED] whitespace-nowrap shrink-0"
+  /* 1:1 UTM Stopped Detail View */
+  if (vm.status === 'stopped') {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0E1015] px-5 py-6 sm:px-8">
+        <div className="mx-auto max-w-3xl space-y-6">
+          {/* UTM Detail Action Toolbar */}
+          <div className="flex items-center justify-between">
+            <div className="min-w-0">
+              <h2 className="truncate text-lg font-semibold text-[#F3F5F9]">{vm.name}</h2>
+              <p className="truncate text-xs text-[#8A93A5]">{vm.osLabel}</p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onDelete}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#282E3A] bg-[#161922] text-[#FCA5A5] transition-colors hover:bg-[#3A1F24]"
+                title="Sil"
+                aria-label="Sanal makineyi sil"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onClone}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#282E3A] bg-[#161922] text-[#D7DCE6] transition-colors hover:bg-[#222836]"
+                title="Kopyala"
+                aria-label="Sanal makineyi kopyala"
+              >
+                <Copy className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#282E3A] bg-[#161922] text-[#D7DCE6] transition-colors hover:bg-[#222836]"
+                title="Ayarlar"
+                aria-label="VM ayarları"
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onStart}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2F80ED] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#256FD1] whitespace-nowrap shrink-0"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Başlat
+              </button>
+            </div>
+          </div>
+
+          {/* UTM 16:9 Screenshot Preview Box with Centered Circular Play Button */}
+          <div className="mx-auto max-w-[480px]">
+            <div
+              className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/10 shadow-xl"
+              style={{
+                background: `linear-gradient(135deg, ${vm.accentHex}3D 0%, #12151C 65%, #0A0C10 100%)`,
+              }}
             >
-              <Play className="h-3.5 w-3.5 fill-current" />
-              Başlat
-            </button>
-          ) : (
-            <>
               <button
                 type="button"
-                onClick={onPauseToggle}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#232833] px-3 py-2 text-xs font-medium text-[#E6E9EF] transition-colors hover:bg-[#2D3442] whitespace-nowrap shrink-0"
+                onClick={onStart}
+                aria-label="Sanal makineyi başlat"
+                className="group flex h-16 w-16 items-center justify-center rounded-full bg-white/95 text-[#0E1015] shadow-2xl transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F80ED]"
               >
-                {vm.status === 'paused' ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                {vm.status === 'paused' ? 'Devam Et' : 'Duraklat'}
+                <Play className="ml-0.5 h-7 w-7 fill-current" />
               </button>
-              <button
-                type="button"
-                onClick={onReboot}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#232833] px-3 py-2 text-xs font-medium text-[#E6E9EF] transition-colors hover:bg-[#2D3442] whitespace-nowrap shrink-0"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Yeniden Başlat
-              </button>
-              <button
-                type="button"
-                onClick={onStop}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#3A1F24] px-3 py-2 text-xs font-medium text-[#FCA5A5] transition-colors hover:bg-[#4B262C] whitespace-nowrap shrink-0"
-              >
-                <Square className="h-3.5 w-3.5 fill-current" />
-                Kapat
-              </button>
-            </>
+              <span className="mt-3 text-xs font-medium text-white/85">
+                {vm.osLabel}
+              </span>
+            </div>
+          </div>
+
+          {/* UTM Grouped "Sistem" Section */}
+          <section>
+            <h3 className="mb-2 px-1 text-xs font-semibold text-[#8A93A5]">Sistem</h3>
+            <dl className="divide-y divide-[#222732] overflow-hidden rounded-xl border border-[#242A36] bg-[#151821] text-sm">
+              <div className="flex items-center justify-between px-4 py-2.5">
+                <dt className="text-[#E6E9EF]">Mimari</dt>
+                <dd className="font-mono text-xs text-[#8A93A5]">{vm.arch}</dd>
+              </div>
+              <div className="flex items-center justify-between px-4 py-2.5">
+                <dt className="text-[#E6E9EF]">Makine</dt>
+                <dd className="font-mono text-xs text-[#8A93A5]">{vm.machine}</dd>
+              </div>
+              <div className="flex items-center justify-between px-4 py-2.5">
+                <dt className="text-[#E6E9EF]">Bellek</dt>
+                <dd className="font-mono text-xs tabular-nums text-[#8A93A5]">{vm.ramMB} MB</dd>
+              </div>
+              <div className="flex items-center justify-between px-4 py-2.5">
+                <dt className="text-[#E6E9EF]">Çekirdekler</dt>
+                <dd className="font-mono text-xs tabular-nums text-[#8A93A5]">{vm.cpuCores}</dd>
+              </div>
+              <div className="flex items-center justify-between px-4 py-2.5">
+                <dt className="text-[#E6E9EF]">Ekran</dt>
+                <dd className="font-mono text-xs text-[#8A93A5]">{vm.gpu} · {vm.resolution}</dd>
+              </div>
+              <div className="flex items-center justify-between px-4 py-2.5">
+                <dt className="text-[#E6E9EF]">Motor</dt>
+                <dd className="text-xs text-[#8A93A5]">
+                  {vm.jitEngine === 'tcg-jit' ? 'TCG JIT (AltJIT / StikDebug)' : 'TCI Güvenli Mod'}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          {/* UTM Grouped "Sürücüler" Section */}
+          <section>
+            <h3 className="mb-2 px-1 text-xs font-semibold text-[#8A93A5]">Sürücüler</h3>
+            <div className="divide-y divide-[#222732] overflow-hidden rounded-xl border border-[#242A36] bg-[#151821] text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                <span className="inline-flex items-center gap-2.5 text-[#E6E9EF]">
+                  <Disc className="h-4 w-4 text-[#8A93A5]" />
+                  CD/DVD (ISO)
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="max-w-[210px] truncate text-xs text-[#8A93A5]">
+                    {vm.attachedISO ? `${vm.attachedISO.fileName} (${formatBytes(vm.attachedISO.fileSizeBytes)})` : 'Boş'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onPickISO}
+                    className="rounded-lg bg-[#232938] px-2.5 py-1 text-xs font-medium text-[#60A5FA] hover:bg-[#2C3447]"
+                  >
+                    Gözat...
+                  </button>
+                  {vm.attachedISO && (
+                    <button
+                      type="button"
+                      onClick={onDetachISO}
+                      className="rounded-lg bg-[#2E1E24] p-1 text-[#FCA5A5] hover:bg-[#3F252E]"
+                      title="Temizle"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between px-4 py-2.5">
+                <span className="inline-flex items-center gap-2.5 text-[#E6E9EF]">
+                  <HardDrive className="h-4 w-4 text-[#8A93A5]" />
+                  Sabit Disk
+                </span>
+                <span className="font-mono text-xs tabular-nums text-[#8A93A5]">
+                  {vm.diskGB} GB · qcow2
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {vm.notes && (
+            <section>
+              <h3 className="mb-2 px-1 text-xs font-semibold text-[#8A93A5]">Notlar</h3>
+              <div className="rounded-xl border border-[#242A36] bg-[#151821] px-4 py-3 text-xs leading-relaxed text-[#8A93A5]">
+                {vm.notes}
+              </div>
+            </section>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  /* 1:1 UTM Running / Paused Workspace with Signature Floating Top Capsule */
+  return (
+    <div className="relative flex min-h-[480px] flex-1 flex-col bg-black lg:min-h-0 lg:overflow-hidden">
+      {/* UTM Floating Top Capsule Toolbar */}
+      <div className="pointer-events-none absolute top-3 left-0 right-0 z-20 flex justify-center px-4">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/15 bg-[#191D26]/85 px-3 py-1.5 text-[#E6E9EF] shadow-2xl backdrop-blur-md">
+          <button
+            type="button"
+            onClick={onPauseToggle}
+            className="rounded-full p-2 transition-colors hover:bg-white/10"
+            title={vm.status === 'paused' ? 'Devam Et' : 'Duraklat'}
+          >
+            {vm.status === 'paused' ? <Play className="h-4 w-4 fill-current" /> : <Pause className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={onReboot}
+            className="rounded-full p-2 transition-colors hover:bg-white/10"
+            title="Yeniden Başlat"
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onStop}
+            className="rounded-full p-2 text-[#F87171] transition-colors hover:bg-red-500/15"
+            title="Kapat"
+          >
+            <Power className="h-4 w-4" />
+          </button>
+
+          <div className="mx-1 h-4 w-px bg-white/15" />
 
           <button
             type="button"
             onClick={onPickISO}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#2C3340] bg-transparent px-3 py-2 text-xs font-medium text-[#D7DCE6] transition-colors hover:bg-[#1D222C] whitespace-nowrap shrink-0"
+            className="rounded-full p-2 transition-colors hover:bg-white/10"
+            title="ISO Değiştir"
           >
-            <Disc className="h-3.5 w-3.5" />
-            {vm.attachedISO ? 'ISO Değiştir' : 'ISO Seç'}
+            <Disc className="h-4 w-4" />
           </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-lg bg-[#1C2029] p-0.5">
-            <button
-              type="button"
-              onClick={() => onDisplayModeChange('graphical')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                vm.activeDisplay === 'graphical'
-                  ? 'bg-[#2C3342] text-white'
-                  : 'text-[#8C95A6] hover:text-[#E6E9EF]'
-              }`}
-            >
-              <Monitor className="h-3.5 w-3.5" />
-              Grafik Ekran
-            </button>
-            <button
-              type="button"
-              onClick={() => onDisplayModeChange('console')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                vm.activeDisplay === 'console'
-                  ? 'bg-[#2C3342] text-white'
-                  : 'text-[#8C95A6] hover:text-[#E6E9EF]'
-              }`}
-            >
-              <Terminal className="h-3.5 w-3.5" />
-              Seri Konsol
-            </button>
-          </div>
-
+          <button
+            type="button"
+            onClick={() => onDisplayModeChange(vm.activeDisplay === 'graphical' ? 'console' : 'graphical')}
+            className="rounded-full p-2 transition-colors hover:bg-white/10"
+            title={vm.activeDisplay === 'graphical' ? 'Seri Konsol' : 'Grafik Ekran'}
+          >
+            {vm.activeDisplay === 'graphical' ? <Terminal className="h-4 w-4" /> : <Monitor className="h-4 w-4" />}
+          </button>
           <button
             type="button"
             onClick={onToggleAudioKeepAlive}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              audioKeepAliveActive
-                ? 'border-[#2D6A4F] bg-[#163026] text-[#5FD39E]'
-                : 'border-[#2C3340] text-[#8C95A6] hover:text-[#E6E9EF]'
+            className={`rounded-full p-2 transition-colors hover:bg-white/10 ${
+              audioKeepAliveActive ? 'text-[#5FD39E]' : 'text-[#8C95A6]'
             }`}
-            title="iOS arka plan sessiz ses döngüsünü tarayıcıda test et"
+            title="Arka Plan Sessiz Ses"
           >
-            {audioKeepAliveActive ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-            Arka Plan
+            {audioKeepAliveActive ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowKeyboardBar((prev) => !prev)}
+            className={`rounded-full p-2 transition-colors hover:bg-white/10 ${
+              showKeyboardBar ? 'text-[#60A5FA]' : 'text-[#8C95A6]'
+            }`}
+            title="Klavye Çubuğu"
+          >
+            <Keyboard className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* Main Viewport Area */}
-      <div className="relative flex min-h-[460px] flex-1 flex-col bg-[#0A0C10] lg:min-h-0 lg:overflow-hidden">
-        {vm.status === 'stopped' ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-12 text-center">
-            <div
-              className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl text-2xl font-bold text-white"
-              style={{ backgroundColor: vm.accentHex }}
-            >
-              <Monitor className="h-8 w-8" />
-            </div>
-            <h2 className="text-xl font-semibold tracking-tight text-[#F1F4F9]">
-              {vm.name}
-            </h2>
-            <p className="mt-1.5 max-w-md text-sm text-[#8C95A6]">
-              {vm.osLabel} · {vm.arch} · {vm.cpuCores} vCPU · {(vm.ramMB / 1024).toFixed(vm.ramMB % 1024 === 0 ? 0 : 1)} GB RAM
-            </p>
-            <p className="mt-1 text-xs text-[#788296]">
-              JIT: {vm.jitEngine === 'tcg-jit' ? `TCG ${vm.jitCacheMB} MB` : 'TCI Modu'} · Ekran: {vm.gpu} ({vm.resolution}) · Arka Plan: {vm.backgroundMode === 'audio-pip' ? 'Ses + PiP' : vm.backgroundMode === 'audio-only' ? 'Ses' : 'Kapalı'}
-            </p>
-            {vm.attachedISO && (
-              <p className="mt-2 font-mono text-xs text-[#F59A73]">
-                Takılı Kalıp: {vm.attachedISO.fileName} ({formatBytes(vm.attachedISO.fileSizeBytes)}) · {vm.attachedISO.formatLabel}
-              </p>
-            )}
-            <div className="mt-6 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={onStart}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#2F80ED] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#256FD1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F80ED]"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                Sanal Makineyi Başlat
-              </button>
-              <button
-                type="button"
-                onClick={onPickISO}
-                className="inline-flex items-center gap-2 rounded-lg border border-[#2C3340] px-4 py-2.5 text-sm font-medium text-[#D7DCE6] transition-colors hover:bg-[#1A1F29]"
-              >
-                <Disc className="h-4 w-4" />
-                Gerçek ISO Bağla
-              </button>
-            </div>
-            <p className="mt-6 max-w-lg text-xs text-[#6B7485]">
-              Tarayıcı görünümü QemuPocket iOS deneyiminin etkileşimli önizlemesidir. Gerçek ARM64/x86_64 ISO önyükleme ve CS_DEBUGGED JIT için sağdaki <strong className="text-[#9AA3B5]">GitHub IPA</strong> sekmesinden Xcode projesini indirip GitHub Actions ile .ipa derleyin.
-            </p>
-          </div>
-        ) : vm.activeDisplay === 'graphical' ? (
-          /* Graphical Display Mode (VirtIO-GPU Desktop) */
+      {/* Main Running Viewport */}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        {vm.activeDisplay === 'graphical' ? (
           <div
             className="relative flex flex-1 flex-col overflow-hidden bg-[#1D1622]"
             style={{
@@ -307,26 +414,24 @@ export function VMConsoleViewport({
               backgroundPosition: 'center',
             }}
           >
-            {/* Ubuntu Top Desktop Panel */}
             <div className="flex h-8 shrink-0 items-center justify-between bg-[#0E0D12]/85 px-4 text-xs text-[#E6E9EF] backdrop-blur-sm">
               <div className="flex items-center gap-4">
-                <span className="font-semibold">Aktiviteler</span>
-                <span className="text-[#B8BCC9]">{vm.name} · {vm.osLabel}</span>
+                <span className="font-semibold">{vm.name}</span>
+                <span className="hidden text-[#B8BCC9] sm:inline">{vm.osLabel}</span>
               </div>
               <div className="font-mono text-[11px] tabular-nums text-[#D7DCE6]">
                 CPU {vm.cpuUsagePercent}% · RAM {vm.memoryUsedMB}/{vm.ramMB} MB · {formatUptime(vm.uptimeSeconds)}
               </div>
             </div>
 
-            <div className="flex flex-1 overflow-hidden">
-              {/* Minimal Ubuntu Dock */}
+            <div className="flex flex-1 overflow-hidden pt-10">
               <div className="flex w-13 shrink-0 flex-col items-center gap-2 border-r border-white/10 bg-[#0E0D12]/70 py-3 backdrop-blur-sm">
                 <button
                   type="button"
                   onClick={() => setActiveDesktopWindow('terminal')}
                   className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
                     activeDesktopWindow === 'terminal'
-                      ? 'bg-[#E95420] text-white'
+                      ? 'bg-[#2F80ED] text-white'
                       : 'bg-white/10 text-[#D7DCE6] hover:bg-white/20'
                   }`}
                   title="Uçbirim"
@@ -338,7 +443,7 @@ export function VMConsoleViewport({
                   onClick={() => setActiveDesktopWindow('files')}
                   className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
                     activeDesktopWindow === 'files'
-                      ? 'bg-[#E95420] text-white'
+                      ? 'bg-[#2F80ED] text-white'
                       : 'bg-white/10 text-[#D7DCE6] hover:bg-white/20'
                   }`}
                   title="Dosyalar"
@@ -350,26 +455,17 @@ export function VMConsoleViewport({
                   onClick={() => setActiveDesktopWindow('system')}
                   className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
                     activeDesktopWindow === 'system'
-                      ? 'bg-[#E95420] text-white'
+                      ? 'bg-[#2F80ED] text-white'
                       : 'bg-white/10 text-[#D7DCE6] hover:bg-white/20'
                   }`}
                   title="Sistem Bilgisi"
                 >
                   <Cpu className="h-4 w-4" />
                 </button>
-                <button
-                  type="button"
-                  onClick={onPickISO}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-[#D7DCE6] transition-colors hover:bg-white/20"
-                  title="ISO Bağla"
-                >
-                  <Disc className="h-4 w-4" />
-                </button>
               </div>
 
-              {/* Active Floating Desktop Window */}
-              <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3 sm:p-6">
-                <div className="flex h-full max-h-[540px] min-h-[340px] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1B1D24]/95 shadow-2xl backdrop-blur-md">
+              <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3 sm:p-5">
+                <div className="flex h-full max-h-[520px] min-h-[320px] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1B1D24]/95 shadow-2xl backdrop-blur-md">
                   <div className="flex items-center justify-between border-b border-white/10 bg-[#252831] px-4 py-2 text-xs text-[#E6E9EF]">
                     <span className="font-medium">
                       {activeDesktopWindow === 'terminal'
@@ -396,9 +492,8 @@ export function VMConsoleViewport({
                           value={editorText}
                           onChange={(e) => setEditorText(e.target.value)}
                           onKeyDown={handleEditorKeyDown}
-                          className="min-h-0 flex-1 resize-none bg-[#111318] p-3 text-[#F1F4F9] outline-none caret-[#E95420]"
+                          className="min-h-0 flex-1 resize-none bg-[#111318] p-3 text-[#F1F4F9] outline-none caret-[#2F80ED]"
                           spellCheck={false}
-                          aria-label="nano metin düzenleyici"
                         />
                         {editorStatus && (
                           <div className="bg-[#1C222D] px-3 py-1 text-center text-[11px] text-[#5FD39E]">
@@ -451,10 +546,10 @@ export function VMConsoleViewport({
                                 value={commandInput}
                                 onChange={(e) => setCommandInput(e.target.value)}
                                 onKeyDown={handleKeyDown}
-                                className="min-w-0 flex-1 bg-transparent text-[#F1F4F9] outline-none caret-[#E95420]"
+                                className="min-w-0 flex-1 bg-transparent text-[#F1F4F9] outline-none caret-[#2F80ED]"
                                 spellCheck={false}
                                 autoComplete="off"
-                                aria-label="Ubuntu terminal komutu"
+                                aria-label="Terminal komutu"
                               />
                             </div>
                           )}
@@ -523,18 +618,6 @@ export function VMConsoleViewport({
                           <dt className="text-[#8C95A6]">Grafik Kartı</dt>
                           <dd className="font-mono text-xs text-[#F1F4F9]">{vm.gpu} ({vm.resolution})</dd>
                         </div>
-                        <div className="flex items-center justify-between py-2.5">
-                          <dt className="text-[#8C95A6]">JIT Motoru</dt>
-                          <dd className="font-mono text-xs text-[#5FD39E]">
-                            {vm.jitEngine === 'tcg-jit' ? `TCG JIT (${vm.jitCacheMB} MB TB)` : 'TCI Güvenli Mod'}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between py-2.5">
-                          <dt className="text-[#8C95A6]">Takılı ISO</dt>
-                          <dd className="font-mono text-xs text-[#F59A73]">
-                            {vm.attachedISO ? `${vm.attachedISO.fileName} (${vm.attachedISO.volumeId})` : 'Yok'}
-                          </dd>
-                        </div>
                       </dl>
                     </div>
                   )}
@@ -543,100 +626,50 @@ export function VMConsoleViewport({
             </div>
           </div>
         ) : (
-          /* Serial Console (TTY) Mode */
-          activeEditor ? (
-            <div className="flex min-h-0 flex-1 flex-col bg-[#0B0D12] font-mono text-[13px]">
-              <div className="flex items-center justify-between bg-[#E6E9EF] px-4 py-1.5 text-xs font-semibold text-[#111318]">
-                <span>GNU nano 7.2</span>
-                <span className="truncate px-2">{activeEditor.path}</span>
-                <span>Web Önizleme</span>
-              </div>
-              <textarea
-                autoFocus
-                value={editorText}
-                onChange={(e) => setEditorText(e.target.value)}
-                onKeyDown={handleEditorKeyDown}
-                className="min-h-0 flex-1 resize-none bg-[#0B0D12] p-4 text-[#F1F4F9] outline-none caret-[#2F80ED]"
-                spellCheck={false}
-                aria-label="Seri konsol nano düzenleyici"
-              />
-              {editorStatus && (
-                <div className="bg-[#162033] px-4 py-1 text-center text-xs text-[#5FD39E]">
-                  {editorStatus}
+          <div
+            className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0B0D12] pt-14 font-mono text-[13px] leading-relaxed"
+            onClick={() => inputRef.current?.focus()}
+          >
+            <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+              {lines.map((line) => (
+                <div key={line.id} className={`whitespace-pre-wrap break-words ${toneClass(line.tone)}`}>
+                  {line.text}
+                </div>
+              ))}
+
+              {vm.status === 'running' && (
+                <div className="mt-1 flex items-center gap-1.5">
+                  <span className="text-[#5FD39E] whitespace-nowrap">
+                    ubuntu@{vm.name.toLowerCase().replace(/[^a-z0-9-]/g, '-')}:
+                  </span>
+                  <span className="text-[#60A5FA] whitespace-nowrap">{displayCwd}$</span>
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={commandInput}
+                    onChange={(e) => setCommandInput(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    className="min-w-0 flex-1 bg-transparent text-[#F1F4F9] outline-none caret-[#2F80ED]"
+                    spellCheck={false}
+                    autoComplete="off"
+                    aria-label="Seri konsol komutu"
+                  />
                 </div>
               )}
-              <div className="flex items-center justify-between gap-2 border-t border-[#232833] bg-[#13161C] px-4 py-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSaveEditor(activeEditor.path, editorText);
-                      setEditorStatus(`[ ${editorText.split('\n').length} satır yazıldı ]`);
-                    }}
-                    className="rounded-md bg-[#2F80ED] px-3 py-1 font-medium text-white hover:bg-[#256FD1]"
-                  >
-                    ^O Kaydet
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onCloseEditor(activeEditor.path)}
-                    className="rounded-md bg-[#232833] px-3 py-1 font-medium text-[#E6E9EF] hover:bg-[#313847]"
-                  >
-                    ^X Çık
-                  </button>
-                </div>
-                <span className="text-[#8C95A6] tabular-nums">{editorText.split('\n').length} satır</span>
-              </div>
             </div>
-          ) : (
-            <div
-              className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0B0D12] font-mono text-[13px] leading-relaxed"
-              onClick={() => inputRef.current?.focus()}
-            >
-              <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
-                {lines.map((line) => (
-                  <div key={line.id} className={`whitespace-pre-wrap break-words ${toneClass(line.tone)}`}>
-                    {line.text}
-                  </div>
-                ))}
-
-                {vm.status === 'running' && (
-                  <div className="mt-1 flex items-center gap-1.5">
-                    <span className="text-[#5FD39E] whitespace-nowrap">
-                      ubuntu@{vm.name.toLowerCase().replace(/[^a-z0-9-]/g, '-')}:
-                    </span>
-                    <span className="text-[#60A5FA] whitespace-nowrap">{displayCwd}$</span>
-                    <input
-                      ref={inputRef}
-                      type="text"
-                      value={commandInput}
-                      onChange={(e) => setCommandInput(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                      className="min-w-0 flex-1 bg-transparent text-[#F1F4F9] outline-none caret-[#2F80ED]"
-                      spellCheck={false}
-                      autoComplete="off"
-                      aria-label="Seri konsol komutu"
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-          )
+          </div>
         )}
 
-        {/* iOS-style Special Keyboard Shortcut Strip when running or paused */}
-        {(vm.status === 'running' || vm.status === 'paused') && (
+        {showKeyboardBar && (
           <div className="flex items-center justify-between gap-2 overflow-x-auto border-t border-[#232833] bg-[#13161C] px-3 py-1.5">
             <div className="flex items-center gap-1.5">
               {[
-                { label: 'nano README.txt', cmd: 'nano README.txt' },
                 { label: 'help', cmd: 'help' },
                 { label: 'uname -a', cmd: 'uname -a' },
-                { label: 'lsb_release -a', cmd: 'lsb_release -a' },
-                { label: 'free -h', cmd: 'free -h' },
                 { label: 'lsblk', cmd: 'lsblk' },
                 { label: 'iso-info', cmd: 'iso-info' },
                 { label: 'jit-status', cmd: 'jit-status' },
+                { label: 'nano README.txt', cmd: 'nano README.txt' },
                 { label: 'clear', cmd: 'clear' },
               ].map((shortcut) => (
                 <button

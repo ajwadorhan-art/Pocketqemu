@@ -16,10 +16,13 @@ final class JITManager: ObservableObject {
         let result = csops(getpid(), CS_OPS_STATUS, &flags, MemoryLayout<UInt32>.size)
         if result == 0 && (flags & CS_DEBUGGED) != 0 {
             isJITEnabled = true
-            statusDescription = "JIT Aktif (TCG 512 MB · Çok Çekirdek)"
+            statusDescription = "JIT Aktif (TCG · Çok Çekirdek)"
         } else {
             isJITEnabled = false
-            statusDescription = "JIT Kapalı (TCI Yorumlayıcı Modu — AltJIT/StikDebug önerilir)"
+            let hasTCI = QEMUEngineBridge.shared.tciFrameworkAvailable(for: .aarch64)
+            statusDescription = hasTCI
+                ? "TCI Modu Aktif (JIT Yok · Güvenli Başlatma)"
+                : "JIT Kapalı (Başlatmak için AltJIT / StikDebug gerekir)"
         }
     }
 }

@@ -9,15 +9,22 @@ final class QEMUEngineBridge {
     private typealias QemuCleanupFn = @convention(c) () -> Void
 
     private var loadedHandles: [String: UnsafeMutableRawPointer] = [:]
+    private var hasRunOnceInProcess = false
 
     func frameworkAvailable(for arch: VMArchitecture) -> Bool {
-        resolveFrameworkBinaryURL(for: arch) != nil
+        resolveFrameworkBinaryURL(for: arch, preferTCI: false) != nil
+            || resolveFrameworkBinaryURL(for: arch, preferTCI: true) != nil
     }
 
-    private func resolveFrameworkBinaryURL(for arch: VMArchitecture) -> URL? {
+    func tciFrameworkAvailable(for arch: VMArchitecture) -> Bool {
+        resolveFrameworkBinaryURL(for: arch, preferTCI: true) != nil
+    }
+
+    private func resolveFrameworkBinaryURL(for arch: VMArchitecture, preferTCI: Bool) -> URL? {
         guard let frameworksDir = Bundle.main.privateFrameworksURL else { return nil }
         let name = arch.frameworkName
-        let candidate = frameworksDir
+        let baseDir = preferTCI ? frameworksDir.appendingPathComponent("TCI") : frameworksDir
+        let candidate = baseDir
             .appendingPathComponent("\(name).framework")
             .appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: candidate.path) {
@@ -28,32 +35,61 @@ final class QEMUEngineBridge {
 
     func startQEMU(
         arch: VMArchitecture,
+        jitEnabled: Bool,
         arguments: [String],
         onLog: @escaping (String) -> Void,
         onExit: @escaping (Int32) -> Void
     ) {
-        guard let binaryURL = resolveFrameworkBinaryURL(for: arch) else {
+        // QEMU in-process C globals cannot safely re-initialize after exit without restarting process
+        if hasRunOnceInProcess {
             DispatchQueue.main.async {
-                onLog("HATA: \(arch.frameworkName).framework paket içinde bulunamadı.")
+                onLog("UYARI: QEMU motoru aynı oturumda bir kez çalıştırıldı. Temiz başlatma için uygulamayı yeniden açın.")
+                onExit(-4)
+            }
+            return
+        }
+
+        // Choose TCI framework when JIT is disabled so QEMU does not crash with EXC_BAD_ACCESS
+        let useTCI = !jitEnabled
+        let binaryURL: URL?
+        if useTCI {
+            binaryURL = resolveFrameworkBinaryURL(for: arch, preferTCI: true)
+        } else {
+            binaryURL = resolveFrameworkBinaryURL(for: arch, preferTCI: false)
+                ?? resolveFrameworkBinaryURL(for: arch, preferTCI: true)
+        }
+
+        guard let targetURL = binaryURL else {
+            DispatchQueue.main.async {
+                if useTCI {
+                    onLog("ÇÖKME ÖNLENDİ: JIT kapalı ve TCI (JIT-siz) QEMU paketi bulunamadı.\nAltJIT / StikDebug veya TrollStore ile JIT etkinleştirdikten sonra Başlat'a basın.")
+                } else {
+                    onLog("HATA: \(arch.frameworkName).framework paket içinde bulunamadı.")
+                }
                 onExit(-1)
             }
             return
         }
 
+        hasRunOnceInProcess = true
+
         let thread = Thread {
-            guard let handle = self.loadedHandles[arch.frameworkName] ?? dlopen(binaryURL.path, RTLD_NOW | RTLD_LOCAL) else {
+            let handleKey = targetURL.path
+            guard let handle = self.loadedHandles[handleKey] ?? dlopen(targetURL.path, RTLD_NOW | RTLD_LOCAL) else {
                 let err = dlerror().map { String(cString: $0) } ?? "Bilinmeyen dlopen hatası"
+                self.hasRunOnceInProcess = false
                 DispatchQueue.main.async {
                     onLog("dlopen hatası: \(err)")
                     onExit(-2)
                 }
                 return
             }
-            self.loadedHandles[arch.frameworkName] = handle
+            self.loadedHandles[handleKey] = handle
 
             guard let initSym = dlsym(handle, "qemu_init"),
                   let loopSym = dlsym(handle, "qemu_main_loop"),
                   let cleanupSym = dlsym(handle, "qemu_cleanup") else {
+                self.hasRunOnceInProcess = false
                 DispatchQueue.main.async {
                     onLog("HATA: qemu_init / qemu_main_loop sembolleri bulunamadı.")
                     onExit(-3)
@@ -70,7 +106,8 @@ final class QEMUEngineBridge {
             cArgs.append(nil)
 
             DispatchQueue.main.async {
-                onLog("QEMU \(arch.rawValue) motoru başlatılıyor (\(fullArgs.count - 1) argüman)...")
+                let modeLabel = useTCI ? "TCI (JIT-siz)" : "TCG JIT"
+                onLog("QEMU \(arch.rawValue) [\(modeLabel)] başlatılıyor (\(fullArgs.count - 1) argüman)...")
             }
 
             cArgs.withUnsafeMutableBufferPointer { buffer in

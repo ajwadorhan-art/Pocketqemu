@@ -1,5 +1,7 @@
 import Foundation
 import UIKit
+import Darwin
+import os
 
 final class QEMURunner: ObservableObject {
     @Published var isRunning = false
@@ -9,6 +11,7 @@ final class QEMURunner: ObservableObject {
     @Published var framebufferImage: UIImage?
     @Published var qmpConnected = false
     @Published var serialConnected = false
+    @Published var lastErrorMessage: String?
 
     private let qmpClient = QMPClient()
     private let serialClient = SerialSocketClient()
@@ -19,19 +22,40 @@ final class QEMURunner: ObservableObject {
         guard !isRunning else { return }
         guard let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
 
+        lastErrorMessage = nil
+
+        // Pre-flight check: verify JIT or TCI availability BEFORE calling qemu_init to prevent instant iOS crash
+        if !jitAvailable && !QEMUEngineBridge.shared.tciFrameworkAvailable(for: vm.arch) {
+            let msg = "JIT (CS_DEBUGGED) aktif değil ve bu mimari için TCI motoru pakette yok.\n\nBaşlat deyince uygulamanın kapanmaması için çalıştırma engellendi. Lütfen StikDebug, AltJIT veya TrollStore ile JIT açıp tekrar deneyin."
+            lastErrorMessage = msg
+            consoleLog = msg + "\n"
+            return
+        }
+
+        // Pre-flight check: ensure attached ISO exists if specified
+        if let isoPath = vm.attachedISOPath, !FileManager.default.fileExists(atPath: isoPath) {
+            let msg = "Seçili ISO/kalıp dosyası bulunamadı: \(isoPath). Lütfen Ayarlar > Sürücüler bölümünden dosyayı yeniden bağlayın."
+            lastErrorMessage = msg
+            consoleLog = msg + "\n"
+            return
+        }
+
         let tmp = FileManager.default.temporaryDirectory
-        let qmpSocketPath = tmp.appendingPathComponent("\(vm.id)-qmp.sock").path
-        let serialSocketPath = tmp.appendingPathComponent("\(vm.id)-serial.sock").path
-        activeFramePath = tmp.appendingPathComponent("\(vm.id)-frame.ppm").path
+        let shortID = String(vm.id.uuidString.prefix(8))
+        let qmpSocketPath = tmp.appendingPathComponent("\(shortID)q.sock").path
+        let serialSocketPath = tmp.appendingPathComponent("\(shortID)s.sock").path
+        activeFramePath = tmp.appendingPathComponent("\(shortID)f.ppm").path
 
         try? FileManager.default.removeItem(atPath: qmpSocketPath)
         try? FileManager.default.removeItem(atPath: serialSocketPath)
         try? FileManager.default.removeItem(atPath: activeFramePath)
 
+        let safeRamMB = clampSafeRAM(requestedMB: vm.ramMB)
         let args = buildArguments(
             for: vm,
             jitAvailable: jitAvailable,
             docsURL: docsURL,
+            overrideRamMB: safeRamMB,
             qmpSocketPath: qmpSocketPath,
             serialSocketPath: serialSocketPath
         )
@@ -41,13 +65,20 @@ final class QEMURunner: ObservableObject {
         activeVMID = vm.id
         framebufferImage = nil
         consoleLog = "Başlatılıyor: \(vm.name) (\(vm.arch.rawValue) · \(vm.osFamily.rawValue))\n"
+        if safeRamMB < vm.ramMB {
+            consoleLog += "BİLGİ: iOS bellek limiti (Jetsam) koruması için RAM \(vm.ramMB) MB -> \(safeRamMB) MB olarak ayarlandı.\n"
+        }
         consoleLog += "QEMU argümanları: \(args.joined(separator: " "))\n\n"
 
         QEMUEngineBridge.shared.startQEMU(
             arch: vm.arch,
+            jitEnabled: jitAvailable,
             arguments: args,
             onLog: { [weak self] line in
                 self?.appendConsole(line + "\n")
+                if line.hasPrefix("HATA:") || line.hasPrefix("ÇÖKME ÖNLENDİ:") || line.hasPrefix("UYARI:") || line.hasPrefix("dlopen") {
+                    self?.lastErrorMessage = line
+                }
             },
             onExit: { [weak self] _ in
                 self?.cleanupSession()
@@ -67,6 +98,15 @@ final class QEMURunner: ObservableObject {
             self.serialConnected = true
             self.appendConsole(chunk)
         }
+    }
+
+    func clampSafeRAM(requestedMB: Int) -> Int {
+        let availableBytes = os_proc_available_memory()
+        guard availableBytes > 0 else { return min(requestedMB, 2048) }
+        let availableMB = Int(availableBytes / (1024 * 1024))
+        // Keep at least ~35% headroom for QEMU TCG buffers, UI, and iOS Jetsam stability
+        let maxSafe = max(256, (availableMB * 62) / 100)
+        return min(requestedMB, maxSafe)
     }
 
     func pauseToggle() {
@@ -201,6 +241,7 @@ final class QEMURunner: ObservableObject {
         for vm: VirtualMachine,
         jitAvailable: Bool,
         docsURL: URL,
+        overrideRamMB: Int? = nil,
         qmpSocketPath: String? = nil,
         serialSocketPath: String? = nil
     ) -> [String] {
@@ -210,13 +251,15 @@ final class QEMURunner: ObservableObject {
         let diskURL = vmDir.appendingPathComponent(vm.diskFileName)
         ensureQCOW2Disk(at: diskURL, sizeGB: vm.diskGB)
 
+        let effectiveRamMB = overrideRamMB ?? vm.ramMB
+
         args += ["-name", vm.name]
         args += ["-machine", vm.machine]
 
         if vm.enableJIT && jitAvailable {
-            args += ["-accel", "tcg,thread=multi,tb-size=\(vm.jitCacheMB)"]
+            args += ["-accel", "tcg,thread=multi,tb-size=\(min(vm.jitCacheMB, 256))"]
         } else {
-            args += ["-accel", "tcg,thread=single,tb-size=64"]
+            args += ["-accel", "tcg,thread=single"]
         }
 
         if vm.osFamily == .windows && vm.arch == .x86_64 {
@@ -226,7 +269,7 @@ final class QEMURunner: ObservableObject {
         }
 
         args += ["-smp", "cpus=\(vm.cpuCores),cores=\(vm.cpuCores),threads=1"]
-        args += ["-m", "\(vm.ramMB)"]
+        args += ["-m", "\(effectiveRamMB)"]
 
         // Firmware & Apple / OpenBIOS platform support
         if vm.arch == .aarch64 {
@@ -249,17 +292,19 @@ final class QEMURunner: ObservableObject {
         }
 
         // Disk attachment
-        if vm.osFamily == .macos && vm.arch == .x86_64 {
-            args += ["-device", "ich9-ahci,id=sata"]
-            args += ["-drive", "id=MacHDD,if=none,file=\(diskURL.path),format=qcow2,cache=writeback"]
-            args += ["-device", "ide-hd,bus=sata.0,drive=MacHDD"]
-        } else if vm.arch == .ppc || vm.arch == .ppc64 {
-            args += ["-drive", "if=ide,file=\(diskURL.path),format=qcow2,cache=writeback"]
-        } else {
-            args += ["-drive", "if=virtio,file=\(diskURL.path),format=qcow2,cache=writeback"]
+        if FileManager.default.fileExists(atPath: diskURL.path) {
+            if vm.osFamily == .macos && vm.arch == .x86_64 {
+                args += ["-device", "ich9-ahci,id=sata"]
+                args += ["-drive", "id=MacHDD,if=none,file=\(diskURL.path),format=qcow2,cache=writeback"]
+                args += ["-device", "ide-hd,bus=sata.0,drive=MacHDD"]
+            } else if vm.arch == .ppc || vm.arch == .ppc64 {
+                args += ["-drive", "if=ide,file=\(diskURL.path),format=qcow2,cache=writeback"]
+            } else {
+                args += ["-drive", "if=virtio,file=\(diskURL.path),format=qcow2,cache=writeback"]
+            }
         }
 
-        if let isoPath = vm.attachedISOPath {
+        if let isoPath = vm.attachedISOPath, FileManager.default.fileExists(atPath: isoPath) {
             args += ["-drive", "if=none,id=cdrom0,file=\(isoPath),media=cdrom,readonly=on"]
             if vm.arch == .ppc || vm.arch == .ppc64 {
                 args += ["-device", "ide-cd,drive=cdrom0"]
@@ -283,7 +328,8 @@ final class QEMURunner: ObservableObject {
         } else if vm.gpuDevice == "ramfb" {
             args += ["-device", "ramfb"]
         } else if dims.count == 2 {
-            args += ["-device", "\(vm.gpuDevice),xres=\(dims[0]),yres=\(dims[1])"]
+            let safeGpu = vm.gpuDevice == "virtio-gpu-gl-pci" ? "virtio-gpu-pci" : vm.gpuDevice
+            args += ["-device", "\(safeGpu),xres=\(dims[0]),yres=\(dims[1])"]
         }
 
         if vm.arch == .ppc || vm.arch == .ppc64 {
@@ -309,8 +355,9 @@ final class QEMURunner: ObservableObject {
         }
 
         let tmp = FileManager.default.temporaryDirectory
-        let qmpPath = qmpSocketPath ?? tmp.appendingPathComponent("\(vm.id)-qmp.sock").path
-        let serialPath = serialSocketPath ?? tmp.appendingPathComponent("\(vm.id)-serial.sock").path
+        let shortID = String(vm.id.uuidString.prefix(8))
+        let qmpPath = qmpSocketPath ?? tmp.appendingPathComponent("\(shortID)q.sock").path
+        let serialPath = serialSocketPath ?? tmp.appendingPathComponent("\(shortID)s.sock").path
 
         args += ["-qmp", "unix:\(qmpPath),server=on,wait=off"]
         args += ["-chardev", "socket,id=serial0,path=\(serialPath),server=on,wait=off"]

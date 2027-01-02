@@ -21,38 +21,36 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $selectedVMID) {
-                Section("Sanal Makineler (\(store.vms.count))") {
+                Section("Sanal Makineler") {
                     ForEach(store.vms) { vm in
                         HStack(spacing: 12) {
                             ZStack {
-                                RoundedRectangle(cornerRadius: 8)
+                                RoundedRectangle(cornerRadius: 9)
                                     .fill(Color(hex: vm.accentHex))
-                                    .frame(width: 34, height: 34)
-                                Text(String(vm.name.prefix(1)).uppercased())
-                                    .font(.subheadline.bold())
+                                    .frame(width: 38, height: 38)
+                                Image(systemName: iconForVM(vm))
+                                    .font(.system(size: 17, weight: .semibold))
                                     .foregroundStyle(.white)
                             }
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack {
-                                    Text(vm.name)
-                                        .font(.headline)
-                                    Spacer()
-                                    if runner.isRunning && runner.activeVMID == vm.id {
-                                        Text(runner.isPaused ? "Duraklatıldı" : "Çalışıyor")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(runner.isPaused ? .orange : .green)
-                                    }
-                                }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(vm.name)
+                                    .font(.headline)
+                                    .lineLimit(1)
                                 Text(vm.osLabel)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                Text("\(vm.arch.rawValue) · \(vm.ramMB / 1024) GB RAM")
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.secondary)
+                            }
+
+                            Spacer()
+
+                            if runner.isRunning && runner.activeVMID == vm.id {
+                                Image(systemName: runner.isPaused ? "pause.circle.fill" : "play.circle.fill")
+                                    .foregroundStyle(runner.isPaused ? .orange : .green)
                             }
                         }
+                        .padding(.vertical, 2)
                         .tag(vm.id)
                         .contextMenu {
                             Button {
@@ -73,58 +71,70 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationTitle("QemuPocket")
+            .listStyle(.sidebar)
+            .navigationTitle("UTM · QemuPocket")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         showCreateSheet = true
                     } label: {
-                        Label("Yeni VM", systemImage: "plus")
+                        Image(systemName: "plus")
                     }
                 }
                 ToolbarItem(placement: .bottomBar) {
                     HStack(spacing: 6) {
                         Circle()
                             .fill(jitManager.isJITEnabled ? Color.green : Color.orange)
-                            .frame(width: 7, height: 7)
+                            .frame(width: 8, height: 8)
                         Text(jitManager.statusDescription)
                             .font(.caption2)
-                            .foregroundStyle(jitManager.isJITEnabled ? .green : .orange)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 }
             }
         } detail: {
             if let idx = activeVMIndex {
+                let targetVM = store.vms[idx]
                 VMDetailView(
                     vm: $store.vms[idx],
                     onPickISO: { showImagePicker = true },
-                    onDetachISO: { store.detachISO(from: store.vms[idx].id) }
+                    onDetachISO: { store.detachISO(from: targetVM.id) },
+                    onClone: {
+                        let copy = store.cloneVM(targetVM)
+                        selectedVMID = copy.id
+                    },
+                    onDelete: {
+                        store.deleteVM(targetVM)
+                        selectedVMID = store.vms.first?.id
+                    }
                 )
             } else {
-                VStack(spacing: 16) {
+                // 1:1 UTM Welcome Screen
+                VStack(spacing: 18) {
                     Image(systemName: "desktopcomputer")
-                        .font(.system(size: 48))
+                        .font(.system(size: 54))
                         .foregroundStyle(.secondary)
-                    Text("Henüz sanal makine yok")
-                        .font(.title2.bold())
-                    Text("Dahili ISO içermez. Yeni bir sanal makine oluşturup cihazınızdaki herhangi bir ISO, DMG, IMG veya QCOW2 dosyasını bağlayın.")
+                    Text("UTM'e Hoş Geldiniz")
+                        .font(.largeTitle.bold())
+                    Text("Başlamak için yeni bir sanal makine oluşturun ve cihazınızdaki bir ISO, DMG, IMG veya QCOW2 dosyasını bağlayın.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 420)
+
                     Button {
                         showCreateSheet = true
                     } label: {
-                        Label("Yeni VM Oluştur", systemImage: "plus")
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
+                        Label("Yeni Bir Sanal Makine Oluştur", systemImage: "plus.circle.fill")
+                            .font(.headline)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
                     }
                     .buttonStyle(.borderedProminent)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(red: 0.04, green: 0.047, blue: 0.063))
             }
         }
         .sheet(isPresented: $showCreateSheet) {
@@ -145,6 +155,14 @@ struct ContentView: View {
             if selectedVMID == nil {
                 selectedVMID = store.vms.first?.id
             }
+        }
+    }
+
+    private func iconForVM(_ vm: VirtualMachine) -> String {
+        switch vm.osFamily {
+        case .macos: return "apple.logo"
+        case .windows: return "square.grid.2x2.fill"
+        case .linux: return "terminal.fill"
         }
     }
 }

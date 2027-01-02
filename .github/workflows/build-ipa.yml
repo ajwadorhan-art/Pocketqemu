@@ -49,12 +49,12 @@ jobs:
           brew install xcodegen qemu bison pkg-config gettext glib libgpg-error nasm meson jq || true
           pip3 install --break-system-packages six pyparsing || true
 
-      - name: Cache UTM QEMU iOS ARM64 Frameworks
+      - name: Cache UTM QEMU iOS ARM64 Frameworks (JIT + TCI)
         id: cache-qemu
         uses: actions/cache@v4
         with:
           path: Frameworks
-          key: utm-sysroot-ios-arm64-v1
+          key: utm-sysroot-ios-arm64-jit-tci-v2
 
       - name: Fetch or build UTM QEMU iOS ARM64 Frameworks into Frameworks/
         env:
@@ -85,12 +85,15 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES
 
-      - name: Embed QEMU Frameworks & verify UEFI firmware inside .app bundle
+      - name: Embed QEMU Frameworks (JIT + TCI) & verify UEFI firmware inside .app bundle
         run: |
           APP_PATH="build/Build/Products/Release-iphoneos/QemuPocket.app"
-          mkdir -p "$APP_PATH/Frameworks"
+          mkdir -p "$APP_PATH/Frameworks" "$APP_PATH/Frameworks/TCI"
           if compgen -G "Frameworks/*.framework" > /dev/null; then
             cp -R Frameworks/*.framework "$APP_PATH/Frameworks/"
+          fi
+          if compgen -G "Frameworks/TCI/*.framework" > /dev/null; then
+            cp -R Frameworks/TCI/*.framework "$APP_PATH/Frameworks/TCI/"
           fi
           if compgen -G "Frameworks/*.xcframework" > /dev/null; then
             for xcf in Frameworks/*.xcframework; do
@@ -100,16 +103,22 @@ jobs:
               fi
             done
           fi
-          ls -lh "$APP_PATH/Frameworks" || true
+          if compgen -G "Frameworks/TCI/*.xcframework" > /dev/null; then
+            for xcf in Frameworks/TCI/*.xcframework; do
+              FW_SRC="$(find "$xcf" -path "*ios-arm64/*.framework" -maxdepth 3 | head -n1)"
+              if [[ -n "$FW_SRC" ]]; then
+                cp -R "$FW_SRC" "$APP_PATH/Frameworks/TCI/"
+              fi
+            done
+          fi
+          ls -lh "$APP_PATH/Frameworks" "$APP_PATH/Frameworks/TCI" || true
           find "$APP_PATH" -maxdepth 4 -name "*.fd" -exec ls -lh {} +
 
       - name: Sign ad-hoc (Frameworks + App) with JIT entitlements for TrollStore / SideStore
         run: |
           APP_PATH="build/Build/Products/Release-iphoneos/QemuPocket.app"
-          for fw in "$APP_PATH/Frameworks/"*.framework; do
-            if [[ -e "$fw" ]]; then
-              ldid -S "$fw" || codesign --force --sign - "$fw" || true
-            fi
+          find "$APP_PATH/Frameworks" -maxdepth 2 -type d -name "*.framework" | while read -r fw; do
+            ldid -S "$fw" || codesign --force --sign - "$fw" || true
           done
           ldid -SResources/Entitlements.plist "$APP_PATH" || codesign --force --sign - --entitlements Resources/Entitlements.plist "$APP_PATH"
 
